@@ -1,0 +1,4 @@
+# Személyes adatok: meccsek, képernyőképek
+/data/
+__pycache__/
+*.pyc

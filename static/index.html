@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FC Napló</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong class="brand">FC Napló</strong>
+  <nav>
+    <a href="#attekintes">Áttekintés</a>
+    <a href="#jatekosok">Játékosok</a>
+    <a href="#meccsek">Meccsek</a>
+    <a href="#beallitasok">Beállítások</a>
+  </nav>
+  <a class="btn primary" id="newbtn" href="#uj">Új meccs</a>
+</header>
+<main id="main"></main>
+<div id="tip" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<datalist id="dl-names"></datalist><datalist id="dl-teams"></datalist>
+<datalist id="dl-tstats"></datalist><datalist id="dl-pstats"></datalist>
+<script src="app.js"></script>
+</body>
+</html>
