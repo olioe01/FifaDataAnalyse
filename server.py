@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """FC Napló: helyi meccsnapló. Csak a Python alapkönyvtárát használja."""
 import base64
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -53,6 +56,23 @@ def init():
         con.execute("CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY, played_at TEXT NOT NULL, data TEXT NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS captures(name TEXT PRIMARY KEY, at REAL NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+        con.execute("INSERT OR IGNORE INTO settings VALUES('lan_key',?)", (secrets.token_hex(6),))
+
+
+def lan_key():
+    with closing(db()) as con:
+        return con.execute("SELECT value FROM settings WHERE key='lan_key'").fetchone()["value"]
+
+
+def lan_url():
+    """Link a hálózat többi eszközének. A connect UDP-n nem küld semmit, csak kiválasztja a helyi címet."""
+    with closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as s:
+        try:
+            s.connect(("192.0.2.1", 9))
+            return f"http://{s.getsockname()[0]}:{PORT}/k/{lan_key()}"
+        except OSError:
+            return None
 
 
 def load_all():
@@ -327,13 +347,22 @@ class Handler(BaseHTTPRequestHandler):
             raise Bad("Hibás kérés")
         return data
 
+    def local(self):
+        return self.client_address[0] == "127.0.0.1" and self.headers.get("Host") in {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+
     def allowed(self):
-        # Más weboldal ne érhesse el a helyi szervert a böngészőn keresztül.
-        hosts = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+        # Más weboldal ne érhesse el a szervert a böngészőn keresztül, más eszköz pedig csak a kulcsos link megnyitása után.
         origin = self.headers.get("Origin")
-        return self.headers.get("Host") in hosts and (not origin or origin in {"http://" + h for h in hosts})
+        if origin and origin not in {"http://" + h for h in (self.headers.get("Host"), f"localhost:{PORT}", f"127.0.0.1:{PORT}") if h}:
+            return False
+        if self.local():
+            return True
+        cookie = re.search(r"(?:^|;\s*)fc_key=([0-9a-f]+)", self.headers.get("Cookie") or "")
+        return bool(cookie) and hmac.compare_digest(cookie[1], lan_key())
 
     def handle_all(self):
+        if self.command == "GET" and self.path.startswith("/k/") and hmac.compare_digest(self.path[3:].encode(), lan_key().encode()):
+            return self.reply(302, b"", extra={"Location": "/", "Set-Cookie": f"fc_key={lan_key()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"})
         if not self.allowed():
             self.close_connection = True
             return self.reply(403, {"error": "Tiltott kérés"})
@@ -422,7 +451,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def get(self, path):
         if path == "/api/data":
-            return self.reply(200, load_all())
+            return self.reply(200, {**load_all(), "lan": lan_url() if self.local() else None})
         if path == "/api/watch":
             return self.reply(200, watch_info())
         if path == "/api/export":
@@ -442,7 +471,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     init()
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"FC Napló fut: http://localhost:{PORT}  (leállítás: Ctrl+C)", flush=True)
     try:
         server.serve_forever()

@@ -230,6 +230,7 @@ function match(id) {
 }
 const thumbs = im => `<div class="thumbs">${im.map(i => `<a href="/images/${i}" target="_blank"><img src="/images/${i}" alt="Képernyőkép a meccsről"></a>`).join('')}</div>`;
 const settings = () => `<h1>Beállítások</h1><section class="card"><h2>Nevek</h2><form id="names" class="row" style="align-items:end">${[0, 1].map(u => `<label class="f">${u ? 'Barátod' : 'Te'}<input name="n${u}" maxlength="30" required value="${esc(D.names[u])}"></label>`).join('')}<button class="primary">Mentés</button></form></section>
+  ${D.lan ? `<section class="card"><h2>Megnyitás iPadről vagy telefonról</h2><p class="muted">Ugyanazon a Wi-Fin írd be ezt a címet a böngészőbe. Elég egyszer, az eszköz megjegyzi. Akinek odaadod, szerkeszteni is tud.</p><p style="font-size:1.2em;overflow-wrap:anywhere;user-select:all"><strong>${esc(D.lan)}</strong></p></section>` : ''}
   <section class="card"><h2>Biztonsági mentés</h2><p class="muted">Az összes meccs adata egy JSON-fájlban, képek nélkül.</p><a class="btn" href="/api/export">Letöltés</a></section>
   <section class="card"><h2>Leállítás</h2><p class="muted">Leállítja a szervert, és fél-egy percen belül a figyelő is kilép.</p><button id="quit">FC Napló leállítása</button></section>`;
 

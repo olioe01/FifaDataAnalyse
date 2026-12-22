@@ -55,6 +55,23 @@ class Http(unittest.TestCase):
         server.PORT = cls.srv.server_port
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
+
+    def test_other_device_needs_key(self):
+        def get(path, headers):
+            c = http.client.HTTPConnection("127.0.0.1", server.PORT, timeout=5)
+            c.request("GET", path, headers={"Host": f"192.168.0.9:{server.PORT}", **headers})
+            r = c.getresponse(); r.read(); c.close()
+            return r
+        key = server.lan_key()
+        self.assertEqual(get("/api/data", {}).status, 403)
+        self.assertEqual(get("/k/rossz", {}).status, 403)
+        self.assertEqual(get("/api/data", {"Cookie": "fc_key=abc"}).status, 403)
+        r = get("/k/" + key, {})
+        self.assertEqual((r.status, r.getheader("Location")), (302, "/"))
+        cookie = r.getheader("Set-Cookie").split(";")[0]
+        self.assertEqual(get("/api/data", {"Cookie": cookie}).status, 200)
+        self.assertEqual(get("/api/data", {"Cookie": cookie, "Origin": "http://evil.example"}).status, 403)
+
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
