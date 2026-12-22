@@ -1,6 +1,6 @@
 # FC Naplo figyelo. Csak a kepernyot nezi, amig az FC 27 van elol; a jatek folyamatahoz es fajljaihoz nem nyul.
 # A felismeres helyben fut (Windows OCR). Csak a meccs vegi kepernyok kerulnek a helyi szerverhez.
-param([string]$Url = 'http://127.0.0.1:8027', [string]$ProcessName = 'FC27', [string]$TestImage = '', [switch]$TestCapture)
+param([string]$Url = 'http://127.0.0.1:8027', [string]$ProcessName = 'FC27', [string]$TestImage = '', [switch]$TestCapture, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::Expect100Continue = $false
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, System.Runtime.WindowsRuntime
@@ -53,18 +53,30 @@ function Read-Text([Drawing.Bitmap]$b) {
   # ekezetek nelkul, nagybetuvel
   ($text.Normalize('FormD') -replace '\p{Mn}', '').ToUpperInvariant()
 }
-$strong = 'MATCH FACTS', 'MATCH STATS', 'MATCH EVENTS', 'PLAYER PERFORMANCE', 'PLAYER RATINGS', 'FULL TIME', 'MECCSADATOK', 'MECCSSTATISZTIK', 'JATEKOSERTEKEL', 'VEGEREDMENY'
-$weak = 'POSSESSION', 'SHOTS', 'EXPECTED GOALS', 'PASSES', 'PASS ACCURACY', 'SHOT ACCURACY', 'DRIBBLE', 'TACKLES', 'INTERCEPTIONS', 'FOULS', 'OFFSIDES', 'CORNERS', 'FREE KICKS', 'YELLOW CARDS', 'SAVES',
-  'LABDABIRTOKLAS', 'LOVESEK', 'VARHATO GOL', 'PASSZOK', 'PASSZPONTOSSAG', 'SZERELESEK', 'SZABALYTALANSAG', 'SZOGLET', 'SARGA LAP', 'VEDESEK'
-function Test-MatchScreen([string]$t, [bool]$recent) {
-  if ($strong | Where-Object { $t.Contains($_) }) { return $true }
-  $w = @($weak | Where-Object { $t.Contains($_) }).Count
-  $ratings = [regex]::Matches($t, '\b(10|[3-9])[.,]\d\b').Count   # ertekeleslista
-  $w -ge 3 -or $ratings -ge 8 -or ($recent -and ($w -ge 1 -or $ratings -ge 4))
+# A valodi FC 27 kepernyok OCR-szovege alapjan (a nagy eredmenyszamokat az OCR nem latja, ezert azokra nem epit).
+$tabs = 'SUMMARY', 'POSSESSION', 'SHOOTING', 'PASSING', 'DEFENDING', 'GOALKEEPING', 'EVENTS'
+$labels = 'BALL RECOVERY', 'EXPECTED GOALS', 'TACKLES WON', 'INTERCEPTIONS', 'FOULS COMMITTED', 'OFFSIDES', 'FREE KICKS', 'PENALTY KICKS', 'YELLOW CARDS', 'SHOT ACCURACY', 'PASS ACCURACY',
+  'LABDABIRTOKLAS', 'VARHATO GOL', 'PASSZPONTOSSAG', 'SZERELESEK', 'SZABALYTALANSAG', 'SZOGLET', 'SARGA LAP'
+function Get-Clock([string]$t) { if ($t -match '\b(\d{2,3}):[0-5]\d\b') { [int]$Matches[1] } else { -1 } }
+function Get-Kind([string]$t) {
+  $t = $t -replace '-', ' '
+  if ($t -match 'HALF TIME|RESUME MATCH') { return 'pause' }
+  if ($t -match 'MATCH RESULTS') { if ($t -match '\bHOME\b' -and $t -match '\bAWAY\b') { return 'results' } else { return '' } }   # animacio kozben meg hianyos
+  if ($t -match 'QUIT MATCH') { return 'menu' }
+  if ($t -match 'PLAYER PERFORMANCE|MATCH FACTS') { return 'stats' }
+  if (@($tabs | Where-Object { $t.Contains($_) }).Count -ge 4 -or @($labels | Where-Object { $t.Contains($_) }).Count -ge 4) { return 'stats' }
+  ''
+}
+# Lefujas utani eredmenycsik (golszerzok, percek): magaban nem biztos jel, ezert csak a legjobbat jegyezzuk meg.
+function Get-StripScore([string]$t) {
+  $n = 2 * [regex]::Matches($t, "\d{1,3}\s?'").Count
+  if ($t -match 'FULL.TIME|\bPENS\b|AFTER EXTRA TIME') { $n += 5 }
+  if ($t -match 'LALIGA|PREMIER LEAGUE|BUNDESLIGA|SERIE A|LIGUE 1') { $n += 1 }
+  $n
 }
 function Test-Same([string]$a, [string]$b) {
   $x = New-Object 'Collections.Generic.HashSet[string]' (,[string[]]($a -split '\s+')); $y = New-Object 'Collections.Generic.HashSet[string]' (,[string[]]($b -split '\s+'))
-  $u = $x.Count + $y.Count; $x.IntersectWith($y); $x.Count / [Math]::Max(1, $u - $x.Count) -gt 0.93
+  $u = $x.Count + $y.Count; $x.IntersectWith($y); $x.Count / [Math]::Max(1, $u - $x.Count) -gt 0.9
 }
 function Send([string]$path, $body) {
   Invoke-RestMethod "$Url$path" -Method Post -ContentType 'application/json' -Body (ConvertTo-Json $body -Compress) -TimeoutSec 10
@@ -77,16 +89,42 @@ function ConvertTo-Jpeg([Drawing.Bitmap]$b) {
 }
 
 if ($TestCapture) { $b = Get-Screen ([Win]::GetForegroundWindow()); "$($b.Width)x$($b.Height) fekete=$(Test-Black $b)"; $b.Dispose(); return }
-if ($TestImage) {
-  $b = New-Object Drawing.Bitmap $TestImage; $sw = [Diagnostics.Stopwatch]::StartNew(); $t = Read-Text $b
-  "talalat=$(Test-MatchScreen $t $false) ms=$($sw.ElapsedMilliseconds) fekete=$(Test-Black $b)"; $t
-  if ($Url -ne 'http://127.0.0.1:8027') { Send '/api/captures' @{ image = (ConvertTo-Jpeg $b) } | ConvertTo-Json -Compress }
-  $b.Dispose(); return
+if ($TestImage) {   # egy kep vagy egy mappa kepei: mit lat rajtuk a figyelo
+  Get-ChildItem $TestImage | Sort-Object Name | ForEach-Object {
+    $o = New-Object Drawing.Bitmap $_.FullName; $b = Shrink $o ([Math]::Min(1920, $o.Width)) ([int]($o.Height * [Math]::Min(1920, $o.Width) / $o.Width)); $o.Dispose()
+    $t = Read-Text $b; "$($_.Name) | $(Get-Kind $t) | csik=$(Get-StripScore $t) | ora=$(Get-Clock $t) | $t"; $b.Dispose()
+  }
+  return
+}
+
+if ($SelfTest) {
+  $bad = 0
+  function Check($name, $got, $want) { if ($got -ne $want) { $script:bad++; "HIBA $name : '$got' (vart: '$want')" } }
+  Check 'eredmeny' (Get-Kind 'MATCH RESULTS CLASSIC MATCH HOME AWAY PLAYER 1 ADVANCE SEMI PRO A1 HOLD') 'results'
+  Check 'hianyos eredmeny' (Get-Kind 'ADVANCE MATCH RESULTS CLASSIC MATCH HOLD') ''
+  Check 'zaro menu' (Get-Kind 'CLASSIC MATCH QUIT MATCH RESTART OPTIONS MATCH FACTS PERFORMANCE HIGHLIGHTER SELECT 90:00 REAL MADRID') 'menu'
+  Check 'szunet menu' (Get-Kind 'CLASSIC MATCH RESUME MATCH QUIT MATCH MATCH FACTS PERFORMANCE 47:09') 'pause'
+  Check 'ertekelesek' (Get-Kind 'PLAYER PERFORMANCE MANCHESTER CITY SUMMARY E. HAALAND 8.6 P. FODEN 9.7') 'stats'
+  Check 'match facts' (Get-Kind 'SPURS 47:09 PASSING SUMMARY PESSESSION SHOOTING DEFENDING EVENTS TOTAL PASSES') 'stats'
+  Check 'jatek kozben' (Get-Kind 'RMA 2 BAY 1 82:25 19 DAVIES GNABRY KARL SUBSTITUTION LIVE MBAPPE 10') ''
+  Check 'fomenu' (Get-Kind 'HOME CLASSIC MATCH RUSH HOUSE RULES UPGRADE QUICK MATCHES SELECT BACK PLAY') ''
+  Check 'ora' (Get-Clock 'SPURS 47:09 PASSING') 47
+  Check 'nincs ora' (Get-Clock 'PLAYER PERFORMANCE 9.7') -1
+  Check 'csik' (Get-StripScore "LIVE 90:00 FULL-TIME 75' RMA 53' BAY (P) 31'") 11
+  Check 'nem csik' (Get-StripScore 'USE SET PIECE TACTICS') 0
+  Check 'azonos' (Test-Same 'A B C D E F G H I J' 'A B C D E F G H I J') $true
+  Check 'masik ful' (Test-Same 'A B C D E F G H I J' 'A B C D E F X Y Z W') $false
+  if ($bad) { "$bad hiba"; exit 1 }; 'Figyelo onellenorzes: rendben'; return
 }
 
 $mutex = New-Object Threading.Mutex $false, 'Local\FCNaploWatcher'
 if (-not $mutex.WaitOne(0)) { return }
-$saved = New-Object Collections.ArrayList; $lastHit = [DateTime]::MinValue; $beat = [DateTime]::MinValue; $state = ''; $fails = 0; $black = 0
+$state = ''; $beat = [DateTime]::MinValue; $fails = 0; $black = 0
+$saved = New-Object Collections.ArrayList   # az aktualis meccsnel mar elmentett kepernyok szovege
+$once = @{}; $lastHit = [DateTime]::MinValue
+$partial = $false                           # meccs kozben megnyitott statisztika: nem vegleges, nem mentjuk
+$strip = $null; $stripScore = 0; $stripAt = [DateTime]::MinValue
+function Save([string]$jpeg) { [void](Send '/api/captures' @{ image = $jpeg }); $script:lastHit = Get-Date }
 while ($true) {
   $wait = 3000; $new = 'idle'
   try {
@@ -97,12 +135,22 @@ while ($true) {
       try {
         if (Test-Black $b) { $black++; if ($black -ge 10) { $new = 'black' } }   # rovid elsotetules meg nem hiba
         else {
-          $black = 0; $recent = ((Get-Date) - $lastHit).TotalSeconds -lt 45; $t = Read-Text $b
-          if (((Get-Date) - $lastHit).TotalSeconds -gt 180) { $saved.Clear() }
-          if (Test-MatchScreen $t $recent) {
-            $lastHit = Get-Date; $wait = 1000
-            if (-not ($saved | Where-Object { Test-Same $_ $t })) { [void](Send '/api/captures' @{ image = (ConvertTo-Jpeg $b) }); [void]$saved.Add($t) }
-          } elseif ($recent) { $wait = 1000 }
+          $black = 0; $t = Read-Text $b; $kind = Get-Kind $t; $clock = Get-Clock $t; $now = Get-Date
+          if (($now - $lastHit).TotalSeconds -gt 300) { $saved.Clear(); $once.Clear() }
+          if ($kind -eq 'results' -or $clock -ge 90) { $partial = $false } elseif ($kind -eq 'pause' -or $clock -ge 0) { $partial = $true }
+          if (-not $kind) {
+            $sc = Get-StripScore $t
+            if (($now - $stripAt).TotalSeconds -gt 90) { $stripScore = 0; $strip = $null }
+            if ($sc -gt 0 -and $sc -ge $stripScore) { $strip = ConvertTo-Jpeg $b; $stripScore = $sc; $stripAt = $now }
+          } elseif ($kind -ne 'pause' -and -not $partial) {
+            $wait = 1000
+            if ($strip) { if (($now - $stripAt).TotalSeconds -le 90) { Save $strip }; $strip = $null; $stripScore = 0 }
+            if ($kind -eq 'stats') {
+              if ($saved.Count -lt 26 -and -not ($saved | Where-Object { Test-Same $_ $t })) { Save (ConvertTo-Jpeg $b); [void]$saved.Add($t) }
+            } elseif (-not $once[$kind]) { Save (ConvertTo-Jpeg $b); $once[$kind] = $true }
+            $lastHit = $now
+          }
+          if (($now - $lastHit).TotalSeconds -lt 45 -or $stripScore -ge 5) { $wait = 1000 }
         }
       } finally { $b.Dispose() }
     }
