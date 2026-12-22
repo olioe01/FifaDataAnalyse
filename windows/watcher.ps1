@@ -62,9 +62,21 @@ function Get-Kind([string]$t) {
   $t = $t -replace '-', ' '
   if ($t -match 'HALF TIME|RESUME MATCH') { return 'pause' }
   if ($t -match 'MATCH RESULTS') { if ($t -match '\bHOME\b' -and $t -match '\bAWAY\b') { return 'results' } else { return '' } }   # animacio kozben meg hianyos
-  if ($t -match 'QUIT MATCH') { return 'menu' }
+  if ($t -match 'GAME SETTINGS|CPU SLIDERS|USER SLIDERS') { return '' }   # a csuszkak nevei a statisztikakera hasonlitanak
+  if ($t -match 'QUIT MATCH|PERFORMANCE HIGHLIGHTER') { return 'menu' }
   if ($t -match 'PLAYER PERFORMANCE|MATCH FACTS') { return 'stats' }
   if (@($tabs | Where-Object { $t.Contains($_) }).Count -ge 4 -or @($labels | Where-Object { $t.Contains($_) }).Count -ge 4) { return 'stats' }
+  ''
+}
+# Melyik statisztika-oldal ez: 'skip' = nem kell, '' = tobb kulonbozo kepe is lehet (Events, ertekelesek), mas = eleg belole egy.
+function Get-Page([string]$t) {
+  if ($t -match 'LOADING|STATS\.\.\.') { return 'skip' }
+  if ($t -match 'PLAYER PERFORMANCE') { if ($t -match 'TOTAL RATING') { return '' } else { return 'skip' } }
+  if ($t -match 'THREAT') { return 'skip' }
+  if ($t -match 'BALL RECOVERY') { return 'summary' }
+  if ($t -match 'RED CARDS') { return 'cards' }
+  if ($t -match 'OVERALL (SHOOTING|PASSING|DEFENDING)') { return $Matches[1] }
+  if ($t -match 'PASS TYPE|SHOT TYPE|INSIDE THE BOX|INTERCEPT|EVENTS\s*$') { return 'skip' }
   ''
 }
 # Lefujas utani eredmenycsik (golszerzok, percek): magaban nem biztos jel, ezert csak a legjobbat jegyezzuk meg.
@@ -92,7 +104,7 @@ if ($TestCapture) { $b = Get-Screen ([Win]::GetForegroundWindow()); "$($b.Width)
 if ($TestImage) {   # egy kep vagy egy mappa kepei: mit lat rajtuk a figyelo
   Get-ChildItem $TestImage | Sort-Object Name | ForEach-Object {
     $o = New-Object Drawing.Bitmap $_.FullName; $b = Shrink $o ([Math]::Min(1920, $o.Width)) ([int]($o.Height * [Math]::Min(1920, $o.Width) / $o.Width)); $o.Dispose()
-    $t = Read-Text $b; "$($_.Name) | $(Get-Kind $t) | csik=$(Get-StripScore $t) | ora=$(Get-Clock $t) | $t"; $b.Dispose()
+    $t = Read-Text $b; "$($_.Name) | $(Get-Kind $t) | $(Get-Page $t) | csik=$(Get-StripScore $t) | ora=$(Get-Clock $t) | $t"; $b.Dispose()
   }
   return
 }
@@ -108,6 +120,13 @@ if ($SelfTest) {
   Check 'match facts' (Get-Kind 'SPURS 47:09 PASSING SUMMARY PESSESSION SHOOTING DEFENDING EVENTS TOTAL PASSES') 'stats'
   Check 'jatek kozben' (Get-Kind 'RMA 2 BAY 1 82:25 19 DAVIES GNABRY KARL SUBSTITUTION LIVE MBAPPE 10') ''
   Check 'fomenu' (Get-Kind 'HOME CLASSIC MATCH RUSH HOUSE RULES UPGRADE QUICK MATCHES SELECT BACK PLAY') ''
+  Check 'beallitasok' (Get-Kind 'GAME SETTINGS GAMEPLAY CPU SLIDERS MATCH SHOOTING PASSING INJURIES GOALKEEPING DEFENDING') ''
+  Check 'ujrakezdes menu' (Get-Kind 'CLASSIC MATCH RESTART MATCH 90:00 MATCH FACTS PERFORMANCE HIGHLIGHTER') 'menu'
+  Check 'summary oldal' (Get-Page '93:20 SUMMARY EVENTS BALL RECOVERY TIME (SECONDS) RED') 'summary'
+  Check 'betoltes' (Get-Page '93:20 SUMMARY EVENTS LOADING MATCH STATS...') 'skip'
+  Check 'events oldal' (Get-Page "93:20 SUMMARY EVENTS 29' 30' N. KEITA E. CANTONA") ''
+  Check 'ertekeles oldal' (Get-Page 'PLAYER PERFORMANCE SUMMARY TOTAL RATING: 5.3') ''
+  Check 'ertekeles mas ful' (Get-Page 'PLAYER PERFORMANCE SUMMARY SHOOTING RATING: 5.6') 'skip'
   Check 'ora' (Get-Clock 'SPURS 47:09 PASSING') 47
   Check 'nincs ora' (Get-Clock 'PLAYER PERFORMANCE 9.7') -1
   Check 'csik' (Get-StripScore "LIVE 90:00 FULL-TIME 75' RMA 53' BAY (P) 31'") 11
@@ -146,7 +165,10 @@ while ($true) {
             $wait = 1000
             if ($strip) { if (($now - $stripAt).TotalSeconds -le 90) { Save $strip }; $strip = $null; $stripScore = 0 }
             if ($kind -eq 'stats') {
-              if ($saved.Count -lt 26 -and -not ($saved | Where-Object { Test-Same $_ $t })) { Save (ConvertTo-Jpeg $b); [void]$saved.Add($t) }
+              $page = Get-Page $t; $perf = $t.Contains('PLAYER PERFORMANCE')
+              $n = @($saved | Where-Object { $_.Contains('PLAYER PERFORMANCE') -eq $perf }).Count   # a ket kepernyofajta kulon keretbol
+              if ($page -eq 'skip' -or ($page -and $once[$page]) -or $n -ge 18) { }
+              elseif (-not ($saved | Where-Object { Test-Same $_ $t })) { Save (ConvertTo-Jpeg $b); [void]$saved.Add($t); if ($page) { $once[$page] = $true } }
             } elseif (-not $once[$kind]) { Save (ConvertTo-Jpeg $b); $once[$kind] = $true }
             $lastHit = $now
           }

@@ -24,7 +24,7 @@ DB = DATA / "fc.db"
 PORT = int(os.environ.get("FC_PORT", "8027"))
 MODEL = os.environ.get("FC_MODEL", "sonnet")
 MAX_BODY = 100 * 1024 * 1024
-MAX_IMAGES = 30
+MAX_IMAGES = 45
 GROUP_GAP = 300  # ennyi másodperc szünet után új meccsnek számít
 CLAUDE = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
 IMG_RE = re.compile(r"^[0-9a-f]{32}\.jpg$")
@@ -182,14 +182,15 @@ Ilyen képernyők lehetnek:
 - "Match Results": bal oldalt Home, jobb oldalt Away. A címer melletti név (pl. "Player 1") a csapatot irányító ember: gamer.
 - Menü fejléc: óra, teljes csapatnevek, eredmény.
 - Match Facts (Summary, Possession, Shooting, Passing, Defending, Events fülek): bal oszlop hazai, jobb oszlop vendég.
-- Player Performance: EGY csapat játékosai (a csapat neve jobb fent). MR = értékelés, G = gólok, AST = gólpasszok.
+  Az Events fülön a játékos a saját csapata oldalán áll; a PIROS labda öngól (own_goal), az a másik csapatnak számít.
+- Player Performance: EGY csapat játékosai (a csapat neve jobb fent). RR (régebben MR) = értékelés, G = gólok, AST = gólpasszok.
   A jobb oldali részletes adatok csak a listában kiemelt játékosé: az ő stats mezőjébe valók.
 
 Szabályok:
 - Csak azt írd be, ami tényleg látszik. Ami nem látszik vagy olvashatatlan: null, illetve üres lista. Soha ne találgass.
 - home = a hazai (bal oldali, elsőként írt) csapat minden képen. A csapat teljes nevét használd, ha valahol látszik, ne a rövidítést.
 - Ha két kép ellentmond, a későbbi az érvényes.
-- players: aki nem lépett pályára (MR = N/A), azt hagyd ki. rating 0-10, NEM az összérték (OVR). pos: ahogy a képen áll.
+- players: aki nem lépett pályára (RR = N/A), azt hagyd ki. rating 0-10, NEM az összérték (OVR). pos: ahogy a képen áll.
 - events: gólok, sárga és piros lapok. A side gólnál az a csapat, amelyiknek a gól számít (öngólnál is), lapnál a játékos csapata.
   minute például "67" vagy "45+2". Egy eseményt csak egyszer vegyél fel, ha több képen is látszik.
   Gólpasszadót csak akkor írj, ha a képen az adott gólhoz tartozik, az AST oszlopból ne következtess rá.
