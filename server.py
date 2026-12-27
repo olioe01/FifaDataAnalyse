@@ -30,6 +30,8 @@ PORT = int(os.environ.get("FC_PORT", "8027"))
 MODEL = os.environ.get("FC_MODEL", "sonnet")
 MAX_BODY = 100 * 1024 * 1024
 MAX_IMAGES = 60
+AUTO_WINDOW = 6 * 3600  # ennél régebbi elkapott képeket magától nem olvas ki
+BACKUPS = 14
 GROUP_GAP = 300  # ennyi másodperc szünet után új meccsnek számít
 CLAUDE = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
 IMG_RE = re.compile(r"^[0-9a-f]{32}\.jpg$")
@@ -76,6 +78,9 @@ def init():
         con.execute("CREATE TABLE IF NOT EXISTS captures(name TEXT PRIMARY KEY, at REAL NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 
+        con.execute("CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY, images TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL)")
+        con.execute("DELETE FROM drafts WHERE status='running'")  # leállításkor félbemaradt
+        con.execute("INSERT OR IGNORE INTO settings VALUES('auto','1')")
         con.execute("INSERT OR IGNORE INTO settings VALUES('lan_key',?)", (secrets.token_hex(6),))
 
 
@@ -99,7 +104,7 @@ def load_all():
         matches = [{**json.loads(r["data"]), "id": r["id"], "played_at": r["played_at"]}
                    for r in con.execute("SELECT * FROM matches ORDER BY played_at, id")]
         s = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings")}
-    return {"matches": matches, "names": [s.get("name1", "Én"), s.get("name2", "Barátom")],
+    return {"matches": matches, "auto": s.get("auto") == "1", "names": [s.get("name1", "Én"), s.get("name2", "Barátom")],
             "teamStats": TEAM_STATS, "extraStats": list(EXTRA_STATS.values()), "playerStats": PLAYER_STATS}
 
 
@@ -107,7 +112,7 @@ def load_all():
 watch = {"state": "off", "at": 0}
 
 
-def watch_info():
+def capture_groups():
     groups, last = [], None
     with closing(db()) as con:
         for r in con.execute("SELECT * FROM captures ORDER BY at"):
@@ -115,7 +120,21 @@ def watch_info():
                 groups.append({"images": []})
             groups[-1]["images"].append(r["name"])
             groups[-1]["at"] = last = r["at"]
-    return {"state": watch["state"] if time.time() - watch["at"] < 40 else "off", "groups": groups[::-1]}
+        drafts = [(set(json.loads(r["images"])), r) for r in con.execute("SELECT * FROM drafts ORDER BY id DESC")]
+    for g in groups:
+        g["draft"] = next(({"id": r["id"], "status": r["status"], **draft_summary(json.loads(r["data"]))}
+                           for names, r in drafts if names & set(g["images"])), None)
+    return groups[::-1]
+
+
+def draft_summary(d):
+    if "home" not in d:
+        return {"error": d.get("error")}
+    return {"title": " – ".join(f"{d[s].get('team') or '?'} {d[s]['goals'] if d[s].get('goals') is not None else '?'}" for s in ("home", "away"))}
+
+
+def watch_info():
+    return {"state": watch["state"] if time.time() - watch["at"] < 40 else "off", "groups": capture_groups()}
 
 
 def delete_images(names):
@@ -127,6 +146,10 @@ def delete_images(names):
 
 def drop_captures(con, names):
     con.executemany("DELETE FROM captures WHERE name=?", [(n,) for n in names])
+    left = {r["name"] for r in con.execute("SELECT name FROM captures")}
+    for d in con.execute("SELECT id, images FROM drafts").fetchall():
+        if not left & set(json.loads(d["images"])):
+            con.execute("DELETE FROM drafts WHERE id=?", (d["id"],))
 
 
 # ---------- ellenőrzés ----------
@@ -422,6 +445,64 @@ def extract(images):
     return match
 
 
+def make_draft(names):
+    """Elkapott képek kiolvasása. Az eredmény jóváhagyásig megmarad, akkor is, ha közben bezárják az oldalt."""
+    with closing(db()) as con, con:
+        for d in con.execute("SELECT id, images FROM drafts").fetchall():
+            if set(json.loads(d["images"])) & set(names):
+                con.execute("DELETE FROM drafts WHERE id=?", (d["id"],))
+        did = con.execute("INSERT INTO drafts(images,status,data) VALUES(?,'running','{}')", (json.dumps(names),)).lastrowid
+    status, data = "error", {"error": "Váratlan hiba a képfelismerésnél"}
+    try:
+        data = extract(names)
+        status = "done"
+        return data
+    except Bad as e:
+        data = {"error": str(e)}
+        raise
+    finally:
+        with closing(db()) as con, con:
+            con.execute("UPDATE drafts SET status=?, data=? WHERE id=?", (status, json.dumps(data, ensure_ascii=False), did))
+
+
+def auto_step(now):
+    """Lezárult meccs képeinek kiolvasása, meccsenként egyszer. Hiba után nem próbálja újra magától, mert keretet fogyaszt."""
+    with closing(db()) as con:
+        on = con.execute("SELECT value FROM settings WHERE key='auto'").fetchone()["value"] == "1"
+    for g in capture_groups() if on else []:
+        if not g["draft"] and GROUP_GAP < now - g["at"] < AUTO_WINDOW and 4 <= len(g["images"]) <= MAX_IMAGES:
+            try:
+                make_draft(g["images"])
+            except Bad as e:
+                print("Automatikus kiolvasás:", e, file=sys.stderr)
+
+
+def backup(day):
+    """Napi egy másolat az adatbázisról, az utolsó néhányat tartja meg."""
+    folder = DATA / "backup"
+    target = folder / f"fc-{day}.db"
+    if target.exists():
+        return
+    folder.mkdir(exist_ok=True)
+    part = folder / "keszul.tmp"
+    part.unlink(missing_ok=True)
+    with closing(db()) as con, closing(sqlite3.connect(part)) as out:
+        con.backup(out)
+    part.rename(target)
+    for old in sorted(folder.glob("fc-????-??-??.db"))[:-BACKUPS]:
+        old.unlink()
+
+
+def background():
+    while True:
+        for work in (lambda: backup(f"{datetime.now():%Y-%m-%d}"), lambda: auto_step(time.time())):
+            try:
+                work()
+            except Exception as e:
+                print("Háttérfeladat hibája:", repr(e), file=sys.stderr)
+        time.sleep(20)
+
+
 def run_job(job, work, *args):
     try:
         jobs[job] = {"status": "done", "match": work(*args)}
@@ -528,14 +609,17 @@ class Handler(BaseHTTPRequestHandler):
         if (method, path) == ("POST", "/api/extract"):
             body = self.body()
             if body.get("captures"):
-                known = {n for g in watch_info()["groups"] for n in g["images"]}
+                groups = capture_groups()
+                known = {n for g in groups for n in g["images"]}
                 names = body["captures"]
                 if not all(n in known for n in names):
                     raise Bad("Ezek a képek már nincsenek meg")
                 if len(names) > MAX_IMAGES:
                     raise Bad(f"Legfeljebb {MAX_IMAGES} kép olvasható ki egyszerre, törölj a feleslegesekből")
-            else:
-                names = save_images(body.get("images"))
+                if any(g["draft"] and g["draft"]["status"] == "running" and set(g["images"]) & set(names) for g in groups):
+                    raise Bad("Ezeknek a képeknek a kiolvasása már folyamatban van")
+                return self.reply(202, {"job": start_job(make_draft, names), "images": names})
+            names = save_images(body.get("images"))
             return self.reply(202, {"job": start_job(extract, names), "images": names})
         hit = re.fullmatch(r"/api/matches/(\d+)/reread", path)
         if hit and method == "POST":
@@ -571,6 +655,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
+        if (method, path) == ("PUT", "/api/auto"):
+            with closing(db()) as con, con:
+                con.execute("INSERT OR REPLACE INTO settings VALUES('auto',?)", ("1" if self.body().get("on") is True else "0",))
+            return self.reply(200, {"ok": True})
         if (method, path) == ("PUT", "/api/names"):
             names = [text(n, 30) for n in self.body().get("names") or []]
             if len(names) != 2 or not all(names) or names[0].casefold() == names[1].casefold():
@@ -609,6 +697,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {**load_all(), "lan": lan_url() if self.local() else None})
         if path == "/api/watch":
             return self.reply(200, watch_info())
+        hit = re.fullmatch(r"/api/drafts/(\d{1,15})", path)
+        if hit:
+            with closing(db()) as con:
+                row = con.execute("SELECT data FROM drafts WHERE id=? AND status='done'", (int(hit[1]),)).fetchone()
+            return self.reply(200, json.loads(row["data"])) if row else self.reply(404, {"error": "Ez a kiolvasás már nincs meg"})
         if path == "/api/export":
             name = f"fc-naplo-{datetime.now():%Y-%m-%d}.json"
             return self.reply(200, json.dumps(load_all(), ensure_ascii=False, indent=1).encode(), "application/json",
@@ -629,6 +722,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     init()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    threading.Thread(target=background, daemon=True).start()
     print(f"FC Napló fut: http://localhost:{PORT}  (leállítás: Ctrl+C)", flush=True)
     try:
         server.serve_forever()

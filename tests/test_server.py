@@ -147,6 +147,59 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call("DELETE", f"/api/matches/{r['id']}")[0], 200)
         self.assertFalse((server.IMAGES / images[1]).exists())
 
+    def test_auto_draft(self):
+        real, calls = server.extract, []
+        match_ = {"home": {"team": "A", "goals": 2}, "away": {"team": "B", "goals": None}}
+        server.extract = lambda names: calls.append(names) or match_
+        try:
+            for _ in range(4):
+                self.call("POST", "/api/captures", {"image": JPG})
+            group = self.call("GET", "/api/watch")[1]["groups"][0]
+            names, at = group["images"], group["at"]
+            server.auto_step(at + 60)                         # még jöhet kép ehhez a meccshez
+            server.auto_step(at + server.AUTO_WINDOW + 60)    # régi képek
+            self.call("PUT", "/api/auto", {"on": False})
+            server.auto_step(at + 400)
+            self.assertEqual(calls, [])
+            self.call("PUT", "/api/auto", {"on": True})
+            server.auto_step(at + 400)
+            server.auto_step(at + 420)                        # egyszer olvassa ki, nem kétszer
+            self.assertEqual(calls, [names])
+            draft = self.call("GET", "/api/watch")[1]["groups"][0]["draft"]
+            self.assertEqual((draft["status"], draft["title"]), ("done", "A 2 – B ?"))
+            self.assertEqual(self.call("GET", f"/api/drafts/{draft['id']}"), (200, match_))
+            self.call("DELETE", "/api/captures", {"names": names[:1]})   # egy kép törlésétől nem indul újra
+            server.auto_step(at + 440)
+            self.assertEqual(len(calls), 1)
+            self.call("DELETE", "/api/captures", {"names": names})
+            self.assertEqual(self.call("GET", f"/api/drafts/{draft['id']}")[0], 404)
+        finally:
+            server.extract = real
+
+    def test_auto_failure_not_repeated(self):
+        real, calls = server.extract, []
+        def fail(names):
+            calls.append(names)
+            raise server.Bad("nem megy")
+        server.extract = fail
+        try:
+            for _ in range(4):
+                self.call("POST", "/api/captures", {"image": JPG})
+            group = self.call("GET", "/api/watch")[1]["groups"][0]
+            server.auto_step(group["at"] + 400)
+            server.auto_step(group["at"] + 420)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(self.call("GET", "/api/watch")[1]["groups"][0]["draft"]["error"], "nem megy")
+            self.call("DELETE", "/api/captures", {"names": group["images"]})
+        finally:
+            server.extract = real
+
+    def test_backup(self):
+        for day in range(1, 18):
+            server.backup(f"2026-01-{day:02}")
+        files = sorted(f.name for f in (server.DATA / "backup").iterdir())
+        self.assertEqual((len(files), files[-1]), (server.BACKUPS, "fc-2026-01-17.db"))
+
     def test_art(self):
         self.call("POST", "/api/captures", {"image": JPG})
         name = self.call("GET", "/api/watch")[1]["groups"][0]["images"][-1]

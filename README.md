@@ -8,11 +8,11 @@ Utána: http://localhost:8027
 
 Asztali ikon és figyelő telepítése (a `windows` mappa módosítása után is ezt futtasd): `bash windows/install.sh`
 
-- **Figyelő:** `windows/watcher.ps1`. Amíg az FC 27 van elöl, pár másodpercenként megnézi a képernyőt, és helyben futó Windows OCR-rel kiszűri a meccs végi képernyőket (eredménycsík, Match Results, záró menü, Match Facts, Player Performance). A meccs közben megnyitott statisztikát kihagyja. A játékhoz nem nyúl. Kiolvasás csak gombnyomásra indul.
+- **Figyelő:** `windows/watcher.ps1`. Amíg az FC 27 van elöl, pár másodpercenként megnézi a képernyőt, és helyben futó Windows OCR-rel kiszűri a meccs végi képernyőket (eredménycsík, Match Results, záró menü, Match Facts, Player Performance). A meccs közben megnyitott statisztikát kihagyja. A játékhoz nem nyúl. Öt perccel az utolsó kép után a szerver magától kiolvassa a meccset (a Beállításokban kikapcsolható), menteni kézzel kell.
 - **Képek:** az arcképeket, címereket, hőtérképeket és lövéstérképeket a saját képernyőképeidből vágja ki a böngésző (16:9-es képernyőn), a `data/art/` mappába. Játékosnak akkor van arcképe, ha a Performance listában ráálltál, vagy az Events fülön szerepel.
 - **Képek újraolvasása:** a meccs oldalán. A hiányzó adatokat pótolja, az eredményhez, gólokhoz és lapokhoz nem nyúl.
 - **iPad, telefon:** a Beállítások oldalon lévő kulcsos linkkel, ugyanazon a hálózaton. Kulcs nélkül más eszköz nem fér hozzá.
 - **Tesztek:** `python3 -B -m unittest discover tests`, a felismerésé Windows alatt: `watcher.ps1 -SelfTest`. A `-TestImage <mappa>` kiírja, mit lát a figyelő a megadott képeken.
-- **Adatok:** `data/fc.db` (SQLite) és `data/images/`. Biztonsági mentéshez a `data` mappát másold.
+- **Adatok:** `data/fc.db` (SQLite) és `data/images/`. Naponta készül egy adatbázis-másolat a `data/backup/` mappába (az utolsó 14 marad meg), de ugyanarra a gépre: gépcsere vagy lemezhiba ellen a `data` mappát másold máshová.
 - **Képfelismerés:** a telepített `claude` parancsot hívja, a képeket elküldi az Anthropicnak, és a Claude-keretet fogyasztja. Nélküle kézzel is kitölthető minden.
 - **Környezeti változók:** `FC_PORT` (8027), `FC_MODEL` (sonnet), `FC_DATA` (adatmappa).
