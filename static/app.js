@@ -283,6 +283,65 @@ function duelPage() {
   <p class="muted small">Becslés a pontszámokból és a csapatok ismert játékosainak OVR-átlagából. Csak olyan csapat szerepel, amellyel már játszottatok.</p></section>`;
 }
 
+/* ---------- Premier League ---------- */
+// A 2026/27-es sorsolás: fordulónként 10 meccs, betűpárok (hazai, vendég) a PL_CLUBS sorrendjében. Forrás: openfootball (közkincs).
+const PL_CLUBS = ['AFC Bournemouth|bournemouth', 'Arsenal', 'Aston Villa', 'Brentford', 'Brighton|brighton and hove albion', 'Chelsea', 'Coventry City|coventry', 'Crystal Palace', 'Everton', 'Fulham',
+  'Hull City|hull', 'Ipswich|ipswich town', 'Leeds United|leeds|leeds utd', 'Liverpool', 'Manchester City|man city', 'Man Utd|manchester united|manchester utd|man united', 'Newcastle Utd|newcastle|newcastle united', "Nott'm Forest|nottingham forest", 'Sunderland', 'Spurs|tottenham|tottenham hotspur'].map(x => x.split('|'));
+const PL_ROUNDS = 'bgkplsrmihdtoaecqnjf honraigktqsjfemdplcb lnqartogemdsjhkcipbf hlnjcradfktisbgepomq dftcilebqkrganmhosjp bmsefaljcdptkihrnogq ifjkoldnqcasmpehrbtg lrcobigjftnehqpakdsm fpoeamgskldrthcjnbqi bkromtjqighnsflaedpc fmojcsnpkeartldighqb mglcbopdinjarfeqsthk tjnskrfhcidbglomqpae tbpgmlqsfndoakchreij srhpkteilqgcbaofnmjd mjelridqokshagbpntfc cmisjetaldknqogfprhb kmteiojbgdqrpshacnlf miepdhblskngrjacfqot bdearkicsnjthflgmopq alorfsdecptmginhkbqj lkidsgrabqmfjcpneoht tsdpqekhgmajfrniobcl bnekschgltiqjomapfrd imgnkscahdqfjrtopelb oqahdgflnkbjrpetsimc hspblegairjmcftnqdko rqatoibhmkspncejdlfg metrhjnlgoaqfbckpisd daegoplhbsjnkfrcitqm slmrpkfjnqgbaohitdce efjsdmrnkgbclpohqtia foabtkphiersqlcgdjmn sqergpkaodjinfbthclm onmbjlrhdcqgestfikap kjpmhecqfigtsandlobr dkqhtpmsenrlafjgiboc libenagrctkqpjsofdhm'.split(' ').map(r => r.match(/../g).map(p => [...p].map(c => c.charCodeAt(0) - 97)));
+const plKey = t => (t || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z ]/g, '').split(/\s+/).filter(w => w && w !== 'fc' && w !== 'afc').join(' ');
+const plIndex = new Map(PL_CLUBS.flatMap((names, i) => names.map(n => [plKey(n), i])));
+const plClub = t => plIndex.get(plKey(t));
+// Mindig az első be nem fejezett forduló él: csak az ahhoz tartozó párosítás számít bele, a többi barátságos.
+// A pálya mindegy, mert a játékban nem mindig a sorsolás szerinti csapat a hazai.
+function league() {
+  const pairs = D.matches.map(m => ({ m, c: SIDES.map(s => plClub(m[s].team)) })).filter(x => x.c[0] != null && x.c[1] != null);
+  const find = (r, c) => PL_ROUNDS[r].findIndex(f => f.includes(c[0]) && f.includes(c[1]) && c[0] !== c[1]);
+  const hits = PL_ROUNDS.map((_, r) => pairs.slice(0, 10).filter(x => find(r, x.c) >= 0).length), start = hits.indexOf(Math.max(...hits)); // ott kezdtétek, ahová az első meccsek illenek
+  const order = PL_ROUNDS.map((_, i) => (start + i) % 38), done = PL_ROUNDS.map(r => r.map(() => null)), names = PL_CLUBS.map(c => c[0]), where = new Map;
+  let at = 0;
+  for (const { m, c } of pairs) {
+    SIDES.forEach((s, i) => { names[c[i]] = m[s].team; });
+    if (at === 38) continue;
+    const r = order[at], i = find(r, c);
+    if (i < 0 || done[r][i]) continue;
+    done[r][i] = { m, h: c[0] === PL_ROUNDS[r][i][0] ? 'home' : 'away' }; where.set(m.id, r);
+    if (done[r].every(Boolean)) at++;
+  }
+  const now = at < 38 ? order[at] : null;
+  return { start, order, done, names, where, now, next: now == null ? null : PL_ROUNDS[now][done[now].indexOf(null)] };
+}
+function nextFixture(L) {
+  if (!L.next) return '<section class="card"><h2>Vége a szezonnak</h2><p class="muted">Mind a 380 meccset lejátszottátok.</p></section>';
+  const t = L.next.map(c => L.names[c]), ov = teamOvrs(), o = t.map(x => ov.get(key(x))?.ovr), e = elo().now;
+  const pct = g => Math.min(99, Math.max(1, Math.round(100 * chance(e[0] - e[1] + EVEN * g))));
+  const odds = o[0] && o[1] ? [0, 1].map(i => `${esc(t[i])} csapatával ${pct(o[i] - o[1 - i])}%`).join(', ') : '';
+  return `<section class="card"><h2>Következő meccs, ${L.now + 1}. forduló</h2><div class="scoreline">${t.map(x => `<div class="side">${crest(x, 'lg')}<span>${esc(x)}</span></div>`).join('<div class="muted">–</div>')}</div>
+  <div class="row between" style="margin-top:16px"><span class="muted small">${odds ? `${esc(D.names[0])} esélye: ${odds}` : ''}</span><button class="primary" id="plnew">Meccs rögzítése</button></div></section>`;
+}
+function leaguePage(id) {
+  const L = league(), r = +id >= 1 && +id <= 38 ? Math.floor(+id) - 1 : L.now ?? L.order[37], N = D.names.map(esc), all = L.done.flat().filter(Boolean);
+  const tally = list => { const w = [0, 0]; let d = 0; for (const x of list) { const u = winner(x.m); u == null ? d++ : w[u]++; } return { w, d, p: w.map(v => 3 * v + d) }; };
+  const T = tally(all), one = tally(L.done[r].filter(Boolean));
+  const tb = PL_CLUBS.map((_, i) => ({ i, n: 0, w: 0, d: 0, l: 0, f: 0, a: 0 }));
+  L.done.forEach((row, k) => row.forEach((x, i) => { if (x) PL_ROUNDS[k][i].forEach((c, j) => {
+    const s = j ? other(x.h) : x.h, f = x.m[s].goals, a = x.m[other(s)].goals, t = tb[c]; t.n++; t.f += f; t.a += a; f > a ? t.w++ : f < a ? t.l++ : t.d++;
+  }); }));
+  const pts = t => 3 * t.w + t.d;
+  tb.sort((a, b) => pts(b) - pts(a) || (b.f - b.a) - (a.f - a.a) || b.f - a.f || L.names[a.i].localeCompare(L.names[b.i]));
+  const rows = PL_ROUNDS[r].map((f, i) => {
+    const x = L.done[r][i], n = f.map(c => L.names[c]), dot = s => x ? `<i class="dot" style="background:var(--u${userOf(x.m, s)});margin:0 6px" title="${esc(D.names[userOf(x.m, s)])}"></i>` : '';
+    const sc = x ? `${x.m[x.h].goals}–${x.m[other(x.h)].goals}` : '–', w = x && winner(x.m);
+    return `<tr ${x ? `class="click" data-go="#meccs/${x.m.id}"` : ''}><td class="n">${esc(n[0])}${crest(n[0], 'sm r')}${dot(x?.h)}</td><td class="score" style="text-align:center">${x ? `<a href="#meccs/${x.m.id}">${sc}</a>` : sc}</td><td>${dot(x && other(x.h))}${crest(n[1], 'sm')}${esc(n[1])}</td><td>${!x ? `<span class="muted">${f === L.next ? 'Következő' : 'Hátravan'}</span>` : w == null ? 'Döntetlen' : N[w]}</td></tr>`;
+  }).join('');
+  const label = k => { const n = L.done[k].filter(Boolean).length; return `${k + 1}. forduló${n === 10 ? ' (kész)' : n ? ` (${n}/10)` : ''}`; };
+  return `<h1>Premier League 2026/27</h1>${nextFixture(L)}
+  <section class="card"><div class="h2h">${[0, 1].map(u => `<div><i class="dot" style="background:var(--u${u})"></i>${N[u]}<div class="big">${T.p[u]}</div><span class="muted small">pont, ${T.w[u]} győzelem</span></div>`).join(`<div class="muted" style="text-align:center">${T.d} döntetlen<br><span class="small">${all.length} / 380 meccs</span></div>`)}</div></section>
+  <section class="card"><div class="row between" style="margin-bottom:12px"><h2 style="margin:0">${r + 1}. forduló${one.w[0] + one.w[1] + one.d ? `: ${N[0]} ${one.p[0]}, ${N[1]} ${one.p[1]} pont` : ''}</h2><div class="filters"><select data-round aria-label="Forduló">${L.order.map(k => `<option value="${k + 1}" ${k === r ? 'selected' : ''}>${label(k)}</option>`).join('')}</select></div></div>
+  <div class="scroll"><table><tr><th class="n">Hazai</th><th></th><th>Vendég</th><th>Győztes</th></tr>${rows}</table></div>
+  <p class="muted small" style="margin-bottom:0">A valódi sorsolás. A fordulón belül bármilyen sorrendben játszhattok, a mentett meccs magától a helyére kerül, és az is mindegy, a játékban ki a hazai. A következő forduló akkor nyílik meg, ha mind a tíz meccs megvan.</p></section>
+  <section class="card"><h2>Tabella</h2><div class="scroll"><table><tr><th class="n">#</th><th>Csapat</th><th class="n">M</th><th class="n">Gy</th><th class="n">D</th><th class="n">V</th><th class="n">Gólok</th><th class="n">GK</th><th class="n">Pont</th></tr>${tb.map((t, i) => `<tr><td class="n muted">${i + 1}</td><td>${crest(L.names[t.i], 'sm')}${esc(L.names[t.i])}</td><td class="n">${t.n}</td><td class="n">${t.w}</td><td class="n">${t.d}</td><td class="n">${t.l}</td><td class="n">${t.f}–${t.a}</td><td class="n">${signed(t.f - t.a)}</td><td class="n score">${pts(t)}</td></tr>`).join('')}</table></div></section>`;
+}
+
 /* ---------- miért dőlt el így ---------- */
 function goalFlow(m) { // a gólok sorrendben a pillanatnyi állással, vagy null, ha nincs meg mind
   const g = sorted(m.events.filter(e => e.type === 'goal')); if (g.length !== m.home.goals + m.away.goals || g.some(e => minute(e) == null)) return null;
@@ -470,7 +529,7 @@ const ICON = { goal: '<i class="ball">⚽</i>', yellow: '<i class="yc" title="S�
 function match(id) {
   const m = D.matches.find(x => x.id === +id);
   if (!m) return '<section class="card"><h1>Nincs ilyen meccs</h1><a href="#meccsek">Vissza a meccsekhez</a></section>';
-  const evs = sorted(m.events);
+  const evs = sorted(m.events), plRound = league().where.get(m.id);
   const ev = evs.map(e => {
     const team = m[e.side].team, note = [e.own_goal && 'öngól', e.penalty && '11-es', e.assist && 'gólpassz: ' + e.assist, e.off && 'le: ' + e.off, e.type === 'injury' && 'sérülés'].filter(Boolean).join(' · ');
     // öngólnál a játékos a másik csapaté
@@ -487,7 +546,7 @@ function match(id) {
   const shots = m.art?.shots, y = why(m);
   return `<div class="bg" aria-hidden="true" ${m.images[0] ? `style="background-image:url(/images/${m.art?.header || m.images[0]})"` : ''}></div>
   <div class="row between"><span class="muted">${esc(date(m.played_at))}</span><div class="row">${m.images.length ? `<button data-reread="${m.id}">Képek újraolvasása</button>` : ''}<a class="btn" href="#szerkeszt/${m.id}">Szerkesztés</a><button class="danger" data-del="${m.id}">Törlés</button></div></div>
-  <section class="card hero"><div class="scoreline">${SIDES.map(s => `<div class="side">${crest(m[s].team, 'lg')}<div>${esc(m[s].team)}<div class="small muted"><i class="dot" style="background:var(--u${userOf(m, s)})"></i>${esc(D.names[userOf(m, s)])}</div></div></div>`).join(`<div class="big">${m.home.goals} : ${m.away.goals}</div>`)}</div>
+  <section class="card hero"><div class="scoreline">${SIDES.map(s => `<div class="side">${crest(m[s].team, 'lg')}<div>${esc(m[s].team)}<div class="small muted"><i class="dot" style="background:var(--u${userOf(m, s)})"></i>${esc(D.names[userOf(m, s)])}</div></div></div>`).join(`<div class="big">${m.home.goals} : ${m.away.goals}</div>`)}</div>${plRound == null ? '' : `<p class="small" style="text-align:center;margin:10px 0 0"><a href="#liga/${plRound + 1}" style="color:inherit">Premier League, ${plRound + 1}. forduló</a></p>`}
   <div class="scorers"><div>${scorers('home')}</div><div class="muted small">${m.home.pens != null ? `Tizenegyesekkel ${m.home.pens}–${m.away.pens}` : extraTime(m) ? 'Hosszabbítás után' : ''}</div><div>${scorers('away')}</div></div></section>
   ${y ? `<section class="card"><h2>Miért kapott ki ${esc(y.l)}?</h2><ul class="why">${y.t.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
   <div class="grid2"><section class="card"><h2>Események</h2><div class="evs">${ev || '<p class="muted">Nincs rögzített esemény.</p>'}</div></section>
@@ -600,6 +659,7 @@ document.addEventListener('input', e => {
   else if (t.dataset.pf) { pf[t.dataset.pf] = t.value; $('#ptable').innerHTML = playerTable(); }
   else if (t.id === 'files') upload(t.files);
   else if (t.dataset.duel) { if (t.dataset.duel === 'mode') duel.mode = t.value; else { duel.t[t.dataset.duel] = t.value; duel.msg = ''; } $('#tipbox').innerHTML = tip(); }
+  else if ('round' in t.dataset) location.hash = '#liga/' + t.value;
   else if ('evening' in t.dataset) location.hash = '#este/' + t.value;
   else if (t.id === 'auto') api('PUT', '/api/auto', { on: t.checked }).then(() => { D.auto = t.checked; toast('Elmentve.'); }, x => { t.checked = !t.checked; toast(x.message); });
 });
@@ -619,6 +679,11 @@ document.addEventListener('click', async e => {
   else if (d.draft) {
     const g = W.groups[d.draft]; if (!g || dirty && !confirm('A kiolvasott adatok felülírják, amit eddig beírtál. Folytatod?')) return;
     try { Object.assign(draft, await api('GET', '/api/drafts/' + g.draft.id), { images: g.images, played_at: localNow(g.at * 1000) }); dirty = true; redraw(); scrollTo(0, 0); } catch (x) { toast(x.message); }
+  }
+  else if (t.id === 'plnew') {
+    if (dirty && !confirm('Van egy be nem mentett meccsed. Elveted, és újat kezdesz?')) return;
+    const L = league(); draft = blank(); dirty = false; draft.home_user = D.matches.at(-1)?.home_user ?? 0;
+    SIDES.forEach((s, i) => { draft[s].team = L.names[L.next[i]]; }); location.hash = '#uj';
   }
   else if (t.id === 'draw') { drawTeams(); const y = scrollY; render(); scrollTo(0, y); }
   else if (t.id === 'evsave') $('#evening').toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'fc-este.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); });
@@ -671,7 +736,7 @@ function render() {
     if (!m) main.innerHTML = match(id); else { if (draft?.id !== m.id) { draft = structuredClone(m); dirty = false; } main.innerHTML = form(); }
   } else {
     if (draft?.id) { draft = null; dirty = false; } // félbehagyott szerkesztés eldobása; az új meccs vázlata megmarad
-    main.innerHTML = ({ parbaj: duelPage, trofeak: trophyPage, este: () => eveningPage(id), jatekosok: players, meccsek: matches, meccs: () => match(id), beallitasok: settings }[page] || overview)();
+    main.innerHTML = ({ liga: () => leaguePage(id), parbaj: duelPage, trofeak: trophyPage, este: () => eveningPage(id), jatekosok: players, meccsek: matches, meccs: () => match(id), beallitasok: settings }[page] || overview)();
   }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
