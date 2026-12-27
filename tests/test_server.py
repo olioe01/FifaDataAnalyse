@@ -47,6 +47,46 @@ class Clean(unittest.TestCase):
         self.assertEqual((m["stats"], m["images"]), ([{"label": "Lövések", "home": 9, "away": None}], []))
 
 
+class Enrich(unittest.TestCase):
+    IMG = "a" * 32 + ".jpg"
+
+    def side(self, goals, *players):
+        base = {"pos": "ST", "rating": 7, "goals": 0, "assists": 0, "stats": [], "ovr": None, "full": None, "potm": False, "card": None, "heat": False}
+        return {"team": "A", "goals": goals, "players": [{**base, **p} for p in players]}
+
+    def test_prompt_formats(self):
+        self.assertIn("NEVEK", server.PROMPT % ("a", "b", "c", "NEVEK"))
+
+    def test_image_numbers_become_names(self):
+        m = {"home": self.side(1, {"name": "X", "card": 0, "heat": True}), "away": self.side(0, {"name": "Y"}, {"name": "Z", "card": 9, "heat": True}),
+             "header_image": 0, "shots_image": 7, "event_faces": [{"image": 0, "side": "away", "slot": 3, "player": "y"}, {"image": 0, "side": "home", "slot": 1, "player": "X"}]}
+        m = server.name_images(m, [self.IMG])
+        self.assertEqual(m["art"], {"header": self.IMG, "shots": None})
+        self.assertEqual(m["home"]["players"][0]["face"], self.IMG + "-face")
+        self.assertEqual([p["face"] for p in m["away"]["players"]], [self.IMG + "-a3", None])
+        self.assertFalse(m["away"]["players"][1]["heat"])
+
+    def test_keeps_saved_values(self):
+        wrong = [{"label": str(i), "value": i} for i in range(10)]
+        goal = {"type": "goal", "side": "home", "minute": "5", "player": "X"}
+        old = {"home": self.side(1, {"name": "Tóth", "rating": 8, "stats": wrong}, {"name": "X"}), "away": self.side(0),
+               "events": [goal], "stats": [{"label": "L", "home": 1, "away": 2}]}
+        new = {"home": self.side(1, {"name": "Toth", "rating": 5, "ovr": 80}, {"name": "X", "stats": wrong}), "away": self.side(0, {"name": "Új"}),
+               "events": [{**goal, "minute": "6"}, {"type": "sub", "side": "home", "player": "X", "off": "Y"}],
+               "stats": [{"label": "L", "home": 9, "away": 9}, {"label": "M", "home": 1, "away": 1}], "clock": 121, "art": {"header": self.IMG, "shots": None}}
+        m = server.enrich(old, new)
+        toth, x = m["home"]["players"]
+        # a másik játékostól odakeveredett statisztika eltűnik, a kézzel is javítható értékelés marad
+        self.assertEqual((toth["rating"], toth["ovr"], toth["stats"], x["stats"]), (8, 80, [], wrong))
+        self.assertEqual([e["type"] for e in m["events"]], ["goal", "sub"])
+        self.assertEqual((m["events"][0]["minute"], m["stats"][0]["home"], len(m["stats"])), ("5", 1, 2))
+        self.assertEqual(len(m["away"]["players"]), 1)
+
+    def test_other_score_refused(self):
+        with self.assertRaises(server.Bad):
+            server.enrich({"home": self.side(1), "away": self.side(0)}, {"home": self.side(2), "away": self.side(0)})
+
+
 class Http(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -106,6 +146,18 @@ class Http(unittest.TestCase):
         self.assertIsNone(server.guess_home_user({"home": {"gamer": "ki ez"}, "away": {"gamer": None}}))
         self.assertEqual(self.call("DELETE", f"/api/matches/{r['id']}")[0], 200)
         self.assertFalse((server.IMAGES / images[1]).exists())
+
+    def test_art(self):
+        self.call("POST", "/api/captures", {"image": JPG})
+        name = self.call("GET", "/api/watch")[1]["groups"][0]["images"][-1]
+        path = f"/art/{name}-face"
+        self.assertEqual(self.call("GET", path)[0], 404)
+        self.assertEqual(self.call("PUT", path, {"image": JPG})[0], 200)
+        self.assertEqual(self.call("GET", path)[0], 200)
+        self.assertEqual(self.call("PUT", f"/art/{name}-rossz", {"image": JPG})[0], 404)
+        self.assertEqual(self.call("PUT", f"/art/{'0' * 32}.jpg-face", {"image": JPG})[0], 400)
+        self.call("DELETE", "/api/captures", {"names": [name]})
+        self.assertEqual(self.call("GET", path)[0], 404)
 
     def test_bad_requests(self):
         self.assertEqual(self.call("POST", "/api/captures", {"image": "bm9wZQ=="})[0], 400)

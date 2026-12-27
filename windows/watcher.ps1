@@ -140,7 +140,7 @@ $mutex = New-Object Threading.Mutex $false, 'Local\FCNaploWatcher'
 if (-not $mutex.WaitOne(0)) { return }
 $state = ''; $beat = [DateTime]::MinValue; $fails = 0; $black = 0
 $saved = New-Object Collections.ArrayList   # az aktualis meccsnel mar elmentett kepernyok szovege
-$once = @{}; $lastHit = [DateTime]::MinValue
+$once = @{}; $settle = ''; $lastHit = [DateTime]::MinValue
 $partial = $false                           # meccs kozben megnyitott statisztika: nem vegleges, nem mentjuk
 $strip = $null; $stripScore = 0; $stripAt = [DateTime]::MinValue
 function Save([string]$jpeg) { [void](Send '/api/captures' @{ image = $jpeg }); $script:lastHit = Get-Date }
@@ -163,11 +163,13 @@ while ($true) {
             if ($sc -gt 0 -and $sc -ge $stripScore) { $strip = ConvertTo-Jpeg $b; $stripScore = $sc; $stripAt = $now }
           } elseif ($kind -ne 'pause' -and -not $partial) {
             $wait = 1000
-            if ($strip) { if (($now - $stripAt).TotalSeconds -le 90) { Save $strip }; $strip = $null; $stripScore = 0 }
+            # az eredmenycsik mindig a tobbi zaro kepernyo elott jon; utana mar csak felreolvasott menu lehet
+            if ($strip) { if (($now - $stripAt).TotalSeconds -le 90 -and -not $once.Count -and -not $saved.Count) { Save $strip }; $strip = $null; $stripScore = 0 }
             if ($kind -eq 'stats') {
               $page = Get-Page $t; $perf = $t.Contains('PLAYER PERFORMANCE')
               $n = @($saved | Where-Object { $_.Contains('PLAYER PERFORMANCE') -eq $perf }).Count   # a ket kepernyofajta kulon keretbol
-              if ($page -eq 'skip' -or ($page -and $once[$page]) -or $n -ge 18) { }
+              if ($page -eq 'skip' -or ($page -and $once[$page]) -or $n -ge $(if ($perf) { 38 } else { 16 })) { }
+              elseif ($page -and -not ($settle -and (Test-Same $settle $t))) { $settle = $t }   # egyszer mentjuk: varjuk meg, amig teljesen betoltott
               elseif (-not ($saved | Where-Object { Test-Same $_ $t })) { Save (ConvertTo-Jpeg $b); [void]$saved.Add($t); if ($page) { $once[$page] = $true } }
             } elseif (-not $once[$kind]) { Save (ConvertTo-Jpeg $b); $once[$kind] = $true }
             $lastHit = $now
