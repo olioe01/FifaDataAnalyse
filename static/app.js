@@ -253,22 +253,49 @@ function eloChart(log) {
   log.forEach((p, i) => { s += `<rect class="hit" x="${x(i + 1) - band / 2}" y="${T}" width="${band}" height="${H - T - B}" data-tip="${esc(`${p.m.home.team} ${scoreText(p.m)} ${p.m.away.team}\n${D.names[0]}: ${fmt(p.e[0], 0)} (${signed(p.step)})\n${D.names[1]}: ${fmt(p.e[1], 0)} (${signed(-p.step)})`)}"/>`; });
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Élő-pontszám meccsenként">${s}</svg>`;
 }
-const duel = { t: ['', ''], mode: 'even', msg: '' };
+const GOAL = 140; // becslés az eddigi gólkülönbségekből: egy gól ennyi Élő-pontnak felel meg
+const pct = d => Math.min(99, Math.max(1, Math.round(100 * chance(d))));
+function odds() { // kinek melyik csapat fekszik: a várthoz képesti gólkülönbség, kevés meccsnél erősen a nulla felé húzva
+  const ov = teamOvrs(), { now, log } = elo(), gap = now[0] - now[1], by = [new Map, new Map], goals = new Map, all = avg(D.matches.map(m => m.home.goals + m.away.goals)) ?? 0;
+  for (const x of log) {
+    const g = x.m[sideOf(x.m, 0)].goals - x.m[sideOf(x.m, 1)].goals, r = g - (gap + EVEN * (x.gap ?? 0)) / GOAL;
+    for (const u of [0, 1]) {
+      const t = x.m[sideOf(x.m, u)].team, k = key(t), v = by[u].get(k) || { name: t, n: 0, r: 0, w: 0, gd: 0 };
+      v.n++; v.r += u ? -r : r; v.w += x.w === u; v.gd += u ? -g : g; by[u].set(k, v);
+      const q = goals.get(k) || [0, 0]; q[0]++; q[1] += x.m.home.goals + x.m.away.goals; goals.set(k, q);
+    }
+  }
+  const fit = (u, k) => { const v = by[u].get(k); return v ? GOAL * v.r / (v.n + 6) : 0; };
+  const fun = k => { const q = goals.get(k) || [0, 0]; return (q[1] + 3 * all) / (q[0] + 3) - all; }; // átlag fölötti gól a csapat meccsein
+  return { ov, by, fit, fun, diff: (a, b) => gap + (ov.has(a) && ov.has(b) ? EVEN * (ov.get(a).ovr - ov.get(b).ovr) : 0) + fit(0, a) - fit(1, b) };
+}
+const headStart = d => Math.min(3, Math.round(Math.abs(d) / GOAL));
+const levelled = d => d - Math.sign(d) * GOAL * headStart(d); // a gólelőny utáni különbség
+const startText = d => { const h = headStart(d), u = d > 0 ? 1 : 0; return h ? `${D.names[u]} ${h} gól előnnyel indul, így az esélye kb. ${pct(u ? -levelled(d) : levelled(d))}%` : 'gólelőny nem kell, így is szorosnak ígérkezik'; };
+const duel = { t: ['', ''], mode: 'fair', msg: '' };
 function drawTeams() {
-  const list = [...teamOvrs().values()], { now } = elo(), pairs = [];
-  const recent = new Set(D.matches.slice(-2).flatMap(m => SIDES.map(s => key(m[s].team))));
-  for (const a of list) for (const b of list) if (a !== b) pairs.push({ a, b, bad: (duel.mode === 'even' ? Math.abs(a.ovr - b.ovr) : Math.abs(now[0] - now[1] + EVEN * (a.ovr - b.ovr)) / EVEN) + (recent.has(a.key) || recent.has(b.key) ? 1 : 0) });
+  const O = odds(), list = [...O.ov.values()], pairs = [], recent = new Set(D.matches.slice(-2).flatMap(m => SIDES.map(s => key(m[s].team))));
+  for (const a of list) for (const b of list) if (a !== b) {
+    const d = O.diff(a.key, b.key), rest = (recent.has(a.key) || recent.has(b.key) ? 1 : 0);
+    // OVR-pontban mérve: maradék különbség, kevés gólelőny, erős csapatok, gólgazdag meccsek
+    pairs.push({ a, b, bad: rest + (duel.mode === 'even' ? Math.abs(a.ovr - b.ovr) : Math.abs(levelled(d)) / EVEN + 1.5 * headStart(d) - .15 * (a.ovr + b.ovr) / 2 - .3 * (O.fun(a.key) + O.fun(b.key))) });
+  }
   if (!pairs.length) return toast('Legalább két csapat kell, amelynél megvan négy játékos OVR-je.');
   pairs.sort((p, q) => p.bad - q.bad);
-  const top = pairs.slice(0, Math.max(6, Math.ceil(pairs.length * .08))), p = top[Math.floor(Math.random() * top.length)];
+  const top = pairs.slice(0, Math.max(6, Math.ceil(pairs.length * (duel.mode === 'even' ? .08 : .04)))), p = top[Math.floor(Math.random() * top.length)];
   duel.t = [p.a.key, p.b.key]; duel.msg = `Hazai pálya: ${D.names[Math.random() < .5 ? 0 : 1]}`;
 }
 function tip() {
-  const ov = teamOvrs(), { now } = elo(), t = duel.t.map(k => ov.get(k)), known = t[0] && t[1], p = chance(now[0] - now[1] + (known ? EVEN * (t[0].ovr - t[1].ovr) : 0));
-  const pct = Math.min(99, Math.max(1, Math.round(p * 100)));
-  return `<div class="versus">${[0, 1].map(u => `<div>${t[u] ? crest(t[u].name, 'lg') : ''}<b class="big">${u ? 100 - pct : pct}%</b><span><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])}</span></div>`).join('')}</div>
-  <div class="seg" aria-hidden="true"><i style="flex:${pct};background:var(--u0)"></i><i style="flex:${100 - pct};background:var(--u1)"></i></div>
+  const O = odds(), t = duel.t.map(k => O.ov.get(k)), known = t[0] && t[1], d = O.diff(...duel.t), n = pct(d);
+  return `<div class="versus">${[0, 1].map(u => `<div>${t[u] ? crest(t[u].name, 'lg') : ''}<b class="big">${u ? 100 - n : n}%</b><span><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])}${t[u] ? `<small style="display:block">${esc(t[u].name)}</small>` : ''}</span></div>`).join('')}</div>
+  <div class="seg" aria-hidden="true"><i style="flex:${n};background:var(--u0)"></i><i style="flex:${100 - n};background:var(--u1)"></i></div>
+  ${known ? `<p><b>Hogy szoros legyen:</b> ${esc(startText(d))}.</p>` : ''}
   <p class="muted small">${known ? `Csapaterő: ${esc(t[0].name)} ${fmt(t[0].ovr)}, ${esc(t[1].name)} ${fmt(t[1].ovr)}.` : 'Válassz két csapatot, vagy sorsolj. Addig csak a ti pontszámotok számít.'} ${esc(duel.msg)}</p>`;
+}
+function bestTeams() {
+  const O = odds();
+  return `<section class="card"><h2>Kinek melyik csapat fekszik?</h2><div class="grid2">${[0, 1].map(u => `<div><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])}<ul class="facts" style="margin-top:12px">${[...O.by[u]].sort((a, b) => O.fit(u, b[0]) - O.fit(u, a[0])).slice(0, 3).map(([, v]) => `<li>${crest(v.name)}<div>${esc(v.name)}<small>${v.n} meccs, ${v.w} győzelem, gólkülönbség ${signed(v.gd)}</small></div></li>`).join('')}</ul></div>`).join('')}</div>
+  <p class="muted small" style="margin-bottom:0">Ahhoz képest, amit a pontszámotok és a csapatok ereje alapján várni lehetett. Egy-két meccsből ez még inkább csak szerencse, ezért a sorsolásban is keveset számít.</p></section>`;
 }
 function duelPage() {
   if (!D.matches.length) return empty();
@@ -279,8 +306,8 @@ function duelPage() {
   <p class="muted small">1000 pontról indultatok. A győzelem annál többet ér, minél nagyobb a gólkülönbség és minél erősebb csapatot vertél meg.</p></section>
   ${g.length ? `<section class="card"><h2>Mennyi múlik a csapaton?</h2><ul class="facts"><li><div>${Math.abs(mean) < .5 ? 'Átlagosan egyforma erejű csapatokkal játszotok' : `Átlagosan ${N[mean > 0 ? 0 : 1]} csapata az erősebb, ${fmt(Math.abs(mean))} OVR-rel`}<small>${g.length} meccs alapján, ahol mindkét csapat ereje ismert</small></div></li>${[0, 1].map(u => str[u].length ? `<li><div>${N[u]} erősebb csapattal: ${str[u].length} meccsből ${won(u)} győzelem<small>Legalább 1 OVR előnnyel</small></div></li>` : '').join('')}</ul></section>` : ''}
   <section class="card"><h2>Következő meccs</h2><div class="row filters">${[0, 1].map(u => `<label class="f">${N[u]}<select data-duel="${u}"><option value="">Válassz csapatot</option>${ov.map(t => `<option value="${esc(t.key)}" ${duel.t[u] === t.key ? 'selected' : ''}>${esc(t.name)} (${fmt(t.ovr, 0)})</option>`).join('')}</select></label>`).join('')}
-  <label class="f">Sorsolás<select data-duel="mode"><option value="even">Egyforma csapatok</option><option value="fair" ${duel.mode === 'fair' ? 'selected' : ''}>Kiegyenlítettebb: a jobbik gyengébbet kap</option></select></label><button class="primary" id="draw" style="align-self:end">Sorsolás</button></div><div id="tipbox">${tip()}</div>
-  <p class="muted small">Becslés a pontszámokból és a csapatok ismert játékosainak OVR-átlagából. Csak olyan csapat szerepel, amellyel már játszottatok.</p></section>`;
+  <label class="f">Sorsolás<select data-duel="mode"><option value="fair">Legszorosabb meccs</option><option value="even" ${duel.mode === 'even' ? 'selected' : ''}>Egyforma csapatok</option></select></label><button class="primary" id="draw" style="align-self:end">Sorsolás</button></div><div id="tipbox">${tip()}</div>
+  <p class="muted small">Becslés a pontszámotokból, a csapatok erejéből és abból, kinek melyik csapat fekszik. ${D.matches.length < 40 ? `Még csak ${D.matches.length} meccs van, úgyhogy tévedhet. ` : ''}A gólelőnyt fejben adjátok az eredményhez, a naplóba a valódi eredmény kerül. Csak olyan csapatot sorsol, amellyel már játszottatok.</p></section>${bestTeams()}`;
 }
 
 /* ---------- Premier League ---------- */
@@ -312,11 +339,10 @@ function league() {
 }
 function nextFixture(L) {
   if (!L.next) return '<section class="card"><h2>Vége a szezonnak</h2><p class="muted">Mind a 380 meccset lejátszottátok.</p></section>';
-  const t = L.next.map(c => L.names[c]), ov = teamOvrs(), o = t.map(x => ov.get(key(x))?.ovr), e = elo().now;
-  const pct = g => Math.min(99, Math.max(1, Math.round(100 * chance(e[0] - e[1] + EVEN * g))));
-  const odds = o[0] && o[1] ? [0, 1].map(i => `${esc(t[i])} csapatával ${pct(o[i] - o[1 - i])}%`).join(', ') : '';
+  const t = L.next.map(c => L.names[c]), k = t.map(key), O = odds(), d = [O.diff(k[0], k[1]), O.diff(k[1], k[0])], i = Math.abs(d[0]) <= Math.abs(d[1]) ? 0 : 1; // melyik felállás szorosabb
+  const hint = k.every(x => O.ov.has(x)) ? `Legszorosabb így: ${D.names[0]} ${t[i]}, ${D.names[1]} ${t[1 - i]} (${pct(d[i])}–${100 - pct(d[i])}%). Javaslat: ${startText(d[i])}.` : '';
   return `<section class="card"><h2>Következő meccs, ${L.now + 1}. forduló</h2><div class="scoreline">${t.map(x => `<div class="side">${crest(x, 'lg')}<span>${esc(x)}</span></div>`).join('<div class="muted">–</div>')}</div>
-  <div class="row between" style="margin-top:16px"><span class="muted small">${odds ? `${esc(D.names[0])} esélye: ${odds}` : ''}</span><button class="primary" id="plnew">Meccs rögzítése</button></div></section>`;
+  <div class="row between" style="margin-top:16px"><span class="muted small">${esc(hint)}</span><button class="primary" id="plnew">Meccs rögzítése</button></div></section>`;
 }
 function leaguePage(id) {
   const L = league(), r = +id >= 1 && +id <= 38 ? Math.floor(+id) - 1 : L.now ?? L.order[37], N = D.names.map(esc), all = L.done.flat().filter(Boolean);
