@@ -58,9 +58,12 @@ $tabs = 'SUMMARY', 'POSSESSION', 'SHOOTING', 'PASSING', 'DEFENDING', 'GOALKEEPIN
 $labels = 'BALL RECOVERY', 'EXPECTED GOALS', 'TACKLES WON', 'INTERCEPTIONS', 'FOULS COMMITTED', 'OFFSIDES', 'FREE KICKS', 'PENALTY KICKS', 'YELLOW CARDS', 'SHOT ACCURACY', 'PASS ACCURACY',
   'LABDABIRTOKLAS', 'VARHATO GOL', 'PASSZPONTOSSAG', 'SZERELESEK', 'SZABALYTALANSAG', 'SZOGLET', 'SARGA LAP'
 function Get-Clock([string]$t) { if ($t -match '\b(\d{2,3}):[0-5]\d\b') { [int]$Matches[1] } else { -1 } }
+function Get-Time([string]$t) { if ($t -match '\b(\d{2,3}):([0-5]\d)\b') { 60 * [int]$Matches[1] + [int]$Matches[2] } else { -1 } }
+# Meccs kozbeni szunet utan a statisztika csak akkor vegleges, ha a jatekora mar tovabbment (peldaul hosszabbitas elott 90:00-nal nem).
+function Test-Partial([int]$time, [int]$pausedAt) { $time -lt 5400 -or $time -le $pausedAt }
 function Get-Kind([string]$t) {
   $t = $t -replace '-', ' '
-  if ($t -match 'HALF TIME|RESUME MATCH') { return 'pause' }
+  if ($t -match 'HALF TIME|TEAM MANAGEMENT|\bRESUME\b') { return 'pause' }
   if ($t -match 'MATCH RESULTS') { if ($t -match '\bHOME\b' -and $t -match '\bAWAY\b') { return 'results' } else { return '' } }   # animacio kozben meg hianyos
   if ($t -match 'GAME SETTINGS|CPU SLIDERS|USER SLIDERS') { return '' }   # a csuszkak nevei a statisztikakera hasonlitanak
   if ($t -match 'QUIT MATCH|PERFORMANCE HIGHLIGHTER') { return 'menu' }
@@ -87,6 +90,7 @@ function Get-StripScore([string]$t) {
   $n
 }
 function Test-Same([string]$a, [string]$b) {
+  $a, $b = $a, $b | ForEach-Object { $seen = @{}; ($_ -split '\s+' | ForEach-Object { $seen[$_]++; "$_#$($seen[$_])" }) -join ' ' }   # az ismetlodo nev is szamit: ket gol, ket sor
   $x = New-Object 'Collections.Generic.HashSet[string]' (,[string[]]($a -split '\s+')); $y = New-Object 'Collections.Generic.HashSet[string]' (,[string[]]($b -split '\s+'))
   $u = $x.Count + $y.Count; $x.IntersectWith($y); $x.Count / [Math]::Max(1, $u - $x.Count) -gt 0.9
 }
@@ -116,6 +120,12 @@ if ($SelfTest) {
   Check 'hianyos eredmeny' (Get-Kind 'ADVANCE MATCH RESULTS CLASSIC MATCH HOLD') ''
   Check 'zaro menu' (Get-Kind 'CLASSIC MATCH QUIT MATCH RESTART OPTIONS MATCH FACTS PERFORMANCE HIGHLIGHTER SELECT 90:00 REAL MADRID') 'menu'
   Check 'szunet menu' (Get-Kind 'CLASSIC MATCH RESUME MATCH QUIT MATCH MATCH FACTS PERFORMANCE 47:09') 'pause'
+  Check 'hosszabbitas elotti menu' (Get-Kind 'O SELECT CLASSIC MATCH MATCH TEAM MANAGEMENT MATCH FACTS PERFORMANCE HIGHLIGHTER SETTINGS RESTART OPTIONS O RESUME 90:00 ENGLAND') 'pause'
+  Check 'ido' (Get-Time 'SPURS 121:46 PASSING') 7306
+  Check 'hosszabbitas elott' (Test-Partial 5400 5400) $true
+  Check 'hosszabbitas utan' (Test-Partial 7306 5400) $false
+  Check 'rendes vege' (Test-Partial 5530 -1) $false
+  Check 'felido' (Test-Partial 2829 -1) $true
   Check 'ertekelesek' (Get-Kind 'PLAYER PERFORMANCE MANCHESTER CITY SUMMARY E. HAALAND 8.6 P. FODEN 9.7') 'stats'
   Check 'match facts' (Get-Kind 'SPURS 47:09 PASSING SUMMARY PESSESSION SHOOTING DEFENDING EVENTS TOTAL PASSES') 'stats'
   Check 'jatek kozben' (Get-Kind 'RMA 2 BAY 1 82:25 19 DAVIES GNABRY KARL SUBSTITUTION LIVE MBAPPE 10') ''
@@ -133,6 +143,7 @@ if ($SelfTest) {
   Check 'nem csik' (Get-StripScore 'USE SET PIECE TACTICS') 0
   Check 'azonos' (Test-Same 'A B C D E F G H I J' 'A B C D E F G H I J') $true
   Check 'masik ful' (Test-Same 'A B C D E F G H I J' 'A B C D E F X Y Z W') $false
+  Check 'ismetlodo nev' (Test-Same 'A B C D E F G SAIBARI' 'A B C D E F G SAIBARI SAIBARI') $false
   if ($bad) { "$bad hiba"; exit 1 }; 'Figyelo onellenorzes: rendben'; return
 }
 
@@ -142,8 +153,10 @@ $state = ''; $beat = [DateTime]::MinValue; $fails = 0; $black = 0
 $saved = New-Object Collections.ArrayList   # az aktualis meccsnel mar elmentett kepernyok szovege
 $once = @{}; $settle = ''; $lastHit = [DateTime]::MinValue
 $partial = $false                           # meccs kozben megnyitott statisztika: nem vegleges, nem mentjuk
+$pausedAt = -1; $pauseSeen = [DateTime]::MinValue; $lastTime = -1   # jatekora (mp) az utolso szunetben, illetve az utolso mentett statisztikan
+$total = 0                                  # a szerver egy meccshez legfeljebb 60 kepet olvas ki
 $strip = $null; $stripScore = 0; $stripAt = [DateTime]::MinValue
-function Save([string]$jpeg) { [void](Send '/api/captures' @{ image = $jpeg }); $script:lastHit = Get-Date }
+function Save([string]$jpeg) { [void](Send '/api/captures' @{ image = $jpeg }); $script:lastHit = Get-Date; $script:total++ }
 while ($true) {
   $wait = 3000; $new = 'idle'
   try {
@@ -154,9 +167,17 @@ while ($true) {
       try {
         if (Test-Black $b) { $black++; if ($black -ge 10) { $new = 'black' } }   # rovid elsotetules meg nem hiba
         else {
-          $black = 0; $t = Read-Text $b; $kind = Get-Kind $t; $clock = Get-Clock $t; $now = Get-Date
-          if (($now - $lastHit).TotalSeconds -gt 300) { $saved.Clear(); $once.Clear() }
-          if ($kind -eq 'results' -or $clock -ge 90) { $partial = $false } elseif ($kind -eq 'pause' -or $clock -ge 0) { $partial = $true }
+          $black = 0; $t = Read-Text $b; $kind = Get-Kind $t; $time = Get-Time $t; $now = Get-Date
+          if (($now - $lastHit).TotalSeconds -gt 300) { $saved.Clear(); $once.Clear(); $total = 0; $lastTime = -1 }
+          if ($time -ge 0 -and $time -lt $pausedAt - 60) { $pausedAt = -1 }   # uj meccs
+          if ($kind -eq 'pause') { $partial = $true; $pauseSeen = $now; $pausedAt = $time }
+          elseif ($kind -eq 'results' -or $kind -eq 'menu') { $partial = $false; $pausedAt = -1 }
+          elseif ($time -ge 0) {
+            if ($kind -eq 'stats' -and $pausedAt -lt 0 -and ($now - $pauseSeen).TotalSeconds -lt 15) { $pausedAt = $time }   # a szunetmenu orajat nem mindig latja az OCR
+            $partial = Test-Partial $time $pausedAt
+          }
+          # tovabbment az ora a mentett statisztika ota: volt hosszabbitas, mindent ujra el kell menteni
+          if ($kind -eq 'stats' -and -not $partial -and $time -ge 0) { if ($lastTime -ge 0 -and $time -gt $lastTime + 60) { $saved.Clear(); $once.Clear() }; $lastTime = $time }
           if (-not $kind) {
             $sc = Get-StripScore $t
             if (($now - $stripAt).TotalSeconds -gt 90) { $stripScore = 0; $strip = $null }
@@ -168,13 +189,14 @@ while ($true) {
             if ($kind -eq 'stats') {
               $page = Get-Page $t; $perf = $t.Contains('PLAYER PERFORMANCE')
               $n = @($saved | Where-Object { $_.Contains('PLAYER PERFORMANCE') -eq $perf }).Count   # a ket kepernyofajta kulon keretbol
-              if ($page -eq 'skip' -or ($page -and $once[$page]) -or $n -ge $(if ($perf) { 38 } else { 16 })) { }
+              if (-not $perf -and -not $page) { $wait = 200 }   # Events: gorgetes kozben surubben nez, hogy egy sor se maradjon ki
+              if ($page -eq 'skip' -or ($page -and $once[$page]) -or $total -ge 57 -or $n -ge $(if ($perf) { 38 } else { 32 })) { }
               elseif ($page -and -not ($settle -and (Test-Same $settle $t))) { $settle = $t }   # egyszer mentjuk: varjuk meg, amig teljesen betoltott
               elseif (-not ($saved | Where-Object { Test-Same $_ $t })) { Save (ConvertTo-Jpeg $b); [void]$saved.Add($t); if ($page) { $once[$page] = $true } }
             } elseif (-not $once[$kind]) { Save (ConvertTo-Jpeg $b); $once[$kind] = $true }
             $lastHit = $now
           }
-          if (($now - $lastHit).TotalSeconds -lt 45 -or $stripScore -ge 5) { $wait = 1000 }
+          if (($now - $lastHit).TotalSeconds -lt 45 -or $stripScore -ge 5) { $wait = [Math]::Min($wait, 1000) }
         }
       } finally { $b.Dispose() }
     }

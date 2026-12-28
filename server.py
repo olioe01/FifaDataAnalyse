@@ -346,6 +346,24 @@ def name_images(match, images):
     return match
 
 
+def fill_scorers(match):
+    """Az Events fülről lemaradt gólok pótlása a játékoslista G oszlopából, perc nélkül. Csak ha pontosan kijön az eredmény."""
+    added = []
+    for side in ("home", "away"):
+        goals = [e for e in match["events"] if e["type"] == "goal" and e["side"] == side]
+        lack = []
+        for p in match[side]["players"]:
+            known = sum(not e.get("own_goal") and same(e.get("player")) == same(p["name"]) for e in goals)
+            lack += [p["name"]] * int((p.get("goals") or 0) - known)
+        if lack and len(lack) == (match[side].get("goals") or 0) - len(goals):
+            match["events"] += [{"type": "goal", "side": side, "minute": None, "player": n, "assist": None, "off": None,
+                                 "own_goal": False, "penalty": False} for n in lack]
+            added += lack
+    if added:
+        match.setdefault("warnings", []).append("Az Events képekről lemaradt gólok a játékoslistából pótolva, perc nélkül: " + ", ".join(added))
+    return match
+
+
 def same(name):
     plain = unicodedata.normalize("NFD", name or "").casefold()
     return "".join(c for c in plain if c.isalnum())
@@ -436,7 +454,7 @@ def extract(images):
     if not result or result.get("is_error") or not result.get("structured_output"):
         why = (result or {}).get("result") or run.stderr or "ismeretlen hiba"
         raise Bad("A képfelismerés nem sikerült: " + text(why, 300))
-    match = name_images(result["structured_output"], images)
+    match = fill_scorers(name_images(result["structured_output"], images))
     home_user = guess_home_user(match)
     if home_user is None:
         match["warnings"].append("Nem derült ki, ki volt a hazai: állítsd be.")

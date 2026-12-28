@@ -8,7 +8,7 @@ Utána: http://localhost:8027
 
 Asztali ikon és figyelő telepítése (a `windows` mappa módosítása után is ezt futtasd): `bash windows/install.sh`
 
-- **Figyelő:** `windows/watcher.ps1`. Amíg az FC 27 van elöl, pár másodpercenként megnézi a képernyőt, és helyben futó Windows OCR-rel kiszűri a meccs végi képernyőket (eredménycsík, Match Results, záró menü, Match Facts, Player Performance). A meccs közben megnyitott statisztikát kihagyja. A játékhoz nem nyúl. Öt perccel az utolsó kép után a szerver magától kiolvassa a meccset (a Beállításokban kikapcsolható), menteni kézzel kell.
+- **Figyelő:** `windows/watcher.ps1`. Amíg az FC 27 van elöl, pár másodpercenként megnézi a képernyőt, és helyben futó Windows OCR-rel kiszűri a meccs végi képernyőket (eredménycsík, Match Results, záró menü, Match Facts, Player Performance). A meccs közben, a hosszabbítás előtti szünetben is megnyitott statisztikát kihagyja. Az Events fülről lemaradt gólszerzőket a kiolvasás a játékoslistából pótolja, perc nélkül. A játékhoz nem nyúl. Öt perccel az utolsó kép után a szerver magától kiolvassa a meccset (a Beállításokban kikapcsolható), menteni kézzel kell.
 - **Bajnokság:** a Premier League 2026/27 valódi sorsolása (forrás: [openfootball](https://github.com/openfootball/football.json), közkincs). Mindig az első be nem fejezett forduló él, a mentett meccsek a csapatnevek alapján kerülnek a helyükre.
 - **Képek:** az arcképeket, címereket, hőtérképeket és lövéstérképeket a saját képernyőképeidből vágja ki a böngésző (16:9-es képernyőn), a `data/art/` mappába. Játékosnak akkor van arcképe, ha a Performance listában ráálltál, vagy az Events fülön szerepel.
 - **Képek újraolvasása:** a meccs oldalán. A hiányzó adatokat pótolja, az eredményhez, gólokhoz és lapokhoz nem nyúl.

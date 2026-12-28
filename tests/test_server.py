@@ -82,6 +82,16 @@ class Enrich(unittest.TestCase):
         self.assertEqual((m["events"][0]["minute"], m["stats"][0]["home"], len(m["stats"])), ("5", 1, 2))
         self.assertEqual(len(m["away"]["players"]), 1)
 
+    def test_missing_scorers_filled(self):
+        goal = {"type": "goal", "side": "home", "minute": "5", "player": "Le Fee"}
+        def run(goals, *events):
+            m = {"home": self.side(goals, {"name": "Le Fée", "goals": 2}, {"name": "Y", "goals": 1}), "away": self.side(0), "events": list(events)}
+            return [(e["player"], e["minute"]) for e in server.fill_scorers(m)["events"]]
+        self.assertEqual(run(3, goal), [("Le Fee", "5"), ("Le Fée", None), ("Y", None)])
+        self.assertEqual(run(4, goal, {**goal, "player": "Z", "own_goal": True})[2:], [("Le Fée", None), ("Y", None)])
+        self.assertEqual(len(run(5, goal)), 1)   # nem jön ki az eredmény: nem találgat
+        self.assertEqual(len(run(3, goal, {**goal, "player": None})), 2)
+
     def test_other_score_refused(self):
         with self.assertRaises(server.Bad):
             server.enrich({"home": self.side(1), "away": self.side(0)}, {"home": self.side(2), "away": self.side(0)})
