@@ -462,6 +462,99 @@ function why(m) {
 }
 
 /* ---------- trófeák ---------- */
+// A trófeák 10x10-es pixelképei. Egy betű egy pixel színe, a pont átlátszó, a / új sor.
+const PIX_COL = { w: '#f5f7f8', k: '#2b343d', a: '#9aa5ae', d: '#5d6872', g: '#07f468', G: '#0b8a45', y: '#ffd23f', o: '#ff9330', r: '#ff4b3e', R: '#a3211c', b: '#4a86ff', c: '#7df3ff', p: '#b08cff', m: '#ff7ac6', s: '#f2c095', n: '#8a5a34' };
+const PIX = {
+  drop: '....rr..../....rr..../...rrrr.../...rrrr.../..rrrrrr../..rwrrrr../.rwrrrrrr./.rwrrrrrr./..rrrrrr../...rrrr...',
+  fire: '....r...../....rr..../..r.rrr.../..rrrorr../.rrroorrr./.rrooyorr./.rroyyorr./.rroyyyor./..royyor../...rrrr...',
+  rocket: '....ww..../...wwww.../...wccw.../...wccw.../...wwww.../..rwwwwr../.rrwwwwrr./.r..oo..r./....oy..../....y.....',
+  wall: 'rrrkrrrkrr/rrrkrrrkrr/kkkkkkkkkk/rkrrrkrrrk/rkrrrkrrrk/kkkkkkkkkk/rrrkrrrkrr/rrrkrrrkrr/kkkkkkkkkk/rkrrrkrrrk',
+  shield: '.aaaaaaaa./.abbbwwwa./.abbbwwwa./.abbbwwwa./.awwwbbba./.awwwbbba./..awwbba../..awwbba../...awba.../....aa....',
+  rain: '...aaaa.../..aaaaaa../.aaaaaaaa./aaaaaaaaaa/........../.w...w...w/........../...w...w../........../.w...w...w',
+  crown: '........../y...yy...y/yy..yy..yy/yyy.yy.yyy/yyyyyyyyyy/yryybbyyry/yyyyyyyyyy/yyyyyyyyyy/oooooooooo/..........',
+  hat: '...kkkk.../..kddddk../..kddddk../..kddddk../..kddddk../..krrrrk../..krrrrk../kkkkkkkkkk/dddddddddd/..........',
+  factory: '.aa......./aaaa.aa.../..a..a..../..n..n..../..n..n..../.rnrrnr.../.rrrrrrrrr/.ryrryrryr/.rrrrrrrrr/.rrrnnrrrr',
+  phoenix: '....oo..../...ooyo.../r...oo...r/rr.oooo.rr/rrroyyorrr/.rroyyorr./..roooor../...rrrr.../...r..r.../..r....r..',
+  clock: '...wwww.../..wwwwww../.wwwkwwww./wwwwkwwwww/wwwwkwwwww/wwwwkkkwww/wwwwwwwwww/.wwwwwwww./..wwwwww../...wwww...',
+  shoe: '........../........../.bb......./.bbb....../.bbbbw..../.bbbbbwb../.bbbbbbbbb/.bbbbbbbbb/.wwwwwwwww/..........',
+  sling: 'nn......nn/nna....ann/.na....an./.nn....nn./..nn..nn../...nnnn.../....nn..../....nn..../....nn..../....nn....',
+  coin: '...yyyy.../..yyyyyy../.yyyooyyy./.yyoyyoyy./.yyoyyyyy./.yyoyyyyy./.yyoyyoyy./.yyyooyyy./..yyyyyy../...yyyy...',
+  mask: '........../.dddddddd./dddddddddd/dwwwddwwwd/dwkwddwkwd/dddddddddd/.dddddddd./..ssssss../..ssrrss../...ssss...',
+  bow: '........../rr......rr/rrr....rrr/rrrr..rrrr/rrrrRRrrrr/rrrrRRrrrr/rrrr..rrrr/rrr....rrr/rr......rr/..........',
+  halo: '..yyyyyy../.y......y./..yyyyyy../........../...ssss.../..ssssss../..skssks../..ssssss../..ssrrss../...ssss...',
+  passes: 'ww......ww/ww.....www/..g...g.../...g.g..../....g...../...g.g..../..g...g.../.g.....g../ww......ww/ww......ww',
+  curve: '......ggg./....gg...g/...g....../..g......./..g......./.g......../.g......../www......./wkw......./www.......',
+  bomb: '......oy../.....n.r../....n...../..kddk..../.kddddk.../kdwddddk../kdwddddk../kddddddk../.kddddk.../..kkkk....',
+  globe: '...bbbb.../..bggbbb../.bgggbbgb./bbgggbbggb/bbbggbbggb/bbbgbbbggb/bbbggbbbgb/.bbggbbbb./..bbbbbb../...bbbb...',
+  hundred: '........../g.www.www./g.w.w.w.w./g.w.w.w.w./g.w.w.w.w./g.w.w.w.w./g.www.www./........../yyyyyyyyyy/..........',
+  hand: '...s.s..../.s.s.s.s../.s.s.s.s../.s.s.s.s../.sssssss../.sssssss.s/.sssssssss/..sssssss./...sssss../...sssss..',
+  egg: '........../....yy..../..y.oo.y../...oooo.../.yooooooy./...oooo.../..y.oo.y../....yy..../GGGGGGGGGG/gggggggggg',
+  chair: '.nn......./.nn......./.nn......./.nn......./.rrrrrrr../.nnnnnnn../.nn...nn../.nn...nn../.nn...nn../..........',
+  pig: '........../.mm....mm./.mmmmmmmm./mmkmmmmkmm/mmmmmmmmmm/mmmssssmmm/mmskssksmm/mmmssssmmm/.mmmmmmmm./..mmmmmm..',
+  mic: '...aaaa.../..adadad../..dadada../..adadad../..dadada../...kkkk.../....kk..../....kk..../....kk..../...kkkk...',
+  team: '........../.r..b..g../rrrbbbggg./.r..b..g../rrrbbbggg./rrrbbbggg./r.rb.bg.g./r.rb.bg.g./........../..........',
+  arrows: '......r.../......rr../rrrrrrrrr./rrrrrrrrr./......rr../..b...r.../.bb......./bbbbbbbbb./.bb......./..b.......',
+  glove: '.g.g.g..../.g.g.g.g../.g.g.g.g../.ggggggg../gggggggg../gggwwggg../.ggwwggg../.gggggg.../.wwwwww.../.GGGGGG...',
+  head: '....ww..../...wkkw.../....ww..../..nnnnnn../.nnnnnnnn./.nssssssn./.skssssks./.ssssssss./..ssrrss../...ssss...',
+  chip: '....gg..../..gg..gg../.g......g./.g......g./g........./g......www/g......www/n......www/nn......../nnnn......',
+  bolt: '.....yyy../....yyy.../...yyy..../..yyyyyy../.yyyyyy.../....yyy.../...yyy..../..yyy...../..yy....../..y.......',
+  net: 'wwwwwwwwww/w.a.a.a.aw/wa.a.a.a.w/w.a.rr.a.w/wa.rrrr..w/w..rrrr.aw/wa..rr.a.w/w.a.a.a.aw/wa.a.a.a.w/w........w',
+  book: '........../.bbbbbbbb./.bwwwwwwb./.bwkkkkwb./.bwwwwwwb./.bwkkkwwb./.bwwwwwwb./.bwkkkkwb./.bbbbbbbb./..........',
+  ice: '....c...../.c..c..c../..c.c.c.../...ccc..../ccccwcccc./...ccc..../..c.c.c.../.c..c..c../....c...../..........',
+  gift: '..rr..rr../...rrrr.../bbbbrrbbbb/bbbbrrbbbb/........../.bbbrrbbb./.bbbrrbbb./.bbbrrbbb./.bbbrrbbb./.bbbrrbbb.',
+  hair: '.....g..../....g...../.....g..../....g...../.....g..../y...g....y/yy...g..yy/.yy.g..yy./..yyyyyy../...yyyy...',
+  truck: '........../........../..b......./rrrrrrr.../raaaaarrr./rrrrrrrccr/rrrrrrrccr/yyyyyyyyyy/.kk...kk../.kk...kk..',
+  stop: '..rrrrrr../.rrrrrrrr./rrrrrrrrrr/rwwwwwwwwr/rwwwwwwwwr/rwwwwwwwwr/rrrrrrrrrr/rrrrrrrrrr/.rrrrrrrr./..rrrrrr..',
+  fist: '........../..ssssss../.ssnsnsns./.ssnsnsns./.ssnsnsns./sssssssss./.ssssssss./..ssssss../..rrrrrr../..rrrrrr..',
+  dove: '........../......ww../.w...wkwo./.ww..www../.wwwwwww../..wwwwww../...wwww.../..ww.....G/.w....GGG./..........',
+  ticket: '........../........../yyyyyyykyy/ykkkkyyyyy/yyyyyyykyy/ykkkyyyyyy/yyyyyyykyy/yyyyyyyyyy/........../..........',
+  moon: '...yyy..../..yyy...w./.yyy....../.yyy....../.yyy...w../.yyyy...../..yyyy..y./...yyyyyy./....yyyy../..........',
+  door: '.nnnnnnnnn/.nooooooon/.nooooooon/.nooooooon/.noooooyon/.nooooooon/.nooooooon/.nooooooon/.nooooooon/.nooooooon',
+  sofa: '........../........../..pppppp../..pppppp../pp.pppp.pp/pppppppppp/pppppppppp/pppppppppp/.n......n./..........',
+  bus: '........../yyyyyyyyyy/yccyccyccy/yccyccyccy/yyyyyyyyyy/yyyyyyyyyy/rryyyyyyrr/yyyyyyyyyy/.kk....kk./.kk....kk.',
+  ball: '..wwwwww../.wwwkkwww./wwwkkkkwww/kwwwkkwwwk/kkwwwwwwkk/kwwwwwwwwk/wwkkwwkkww/wwkkwwkkww/.wwwwwwww./..wwkkww..',
+  piggy: '....oy..../....yo..../.mmmmmm..m/mmmmmmmmm./mkmmmmmmm./smmmmmmmm./mmmmmmmmm./.mmmmmmm../.mm...mm../.mm...mm..',
+  target: '...rrrr.../..rwwwwr../.rwwwwwwr./rwwrrrrwwr/rwwryyrwwr/rwwryyrwwr/rwwrrrrwwr/.rwwwwwwr./..rwwwwr../...rrrr...',
+  octo: '...pppp.../..pppppp../.pppppppp./.pwkppwkp./.pppppppp./.pppppppp./p.pp..pp.p/p.p....p.p/.p.p..p.p./.p.p..p.p.',
+  bag: '...n..n.../....nn..../...oooo.../..nnnnnn../.nnnyynnn./nnnyynnnnn/nnnnyyynnn/nnnyyynnnn/.nnnnnnnn./..nnnnnn..',
+  ban: '...rrrr.../.rr....rr./.r.....rr./r.....rr.r/r....rr..r/r...rr...r/r..rr....r/.rrr....r./.rr....rr./...rrrr...',
+  potato: '...w..w.../..w..w..../...w..w.../........../...nnnn.../..nnnonn../.nonnnnnn./.nnnnnonn./.nnonnnn../..nnnn....',
+  flag: '..arr...../..arrrr.../..arrrrrr./..arrrr.../..arr...../..a......./..a......./..a......./..a......./.ggggg....',
+  star: '....yy..../....yy..../...yyyy.../yyyyyyyyyy/.yyyyyyyy./..yyyyyy../..yyyyyy../.yyyyyyyy./.yyy..yyy./.y......y.',
+  mail: '........../........../wwwwwwwwww/wawwwwwwaw/wwawwwwaww/wwwawwawww/wwwwaawwww/wwwwwwwwww/wwwwwwwwww/..........',
+  swap: '...g....../..ggg...../.ggggg..../...g...r../...g...r../...g...r../...g...r../....rrrrr./.....rrr../......r...',
+  tag: '........../.....ooooo/....oookoo/...ooooooo/..oooooooo/.oooooooo./oooooooo../.oooooo.../..oooo..../...oo.....',
+  paw: '........../..nn..nn../..nn..nn../nn......nn/nn.nnnn.nn/..nnnnnn../.nnnnnnnn./.nnnnnnnn./..nn..nn../..........',
+  lungs: '....aa..../....aa..../..m.aa.m../.mm.aa.mm./mmmaaaammm/mmma..ammm/mmmm..mmmm/mmmm..mmmm/mmm....mmm/.m......m.',
+  cleaver: '........../aaaaaaa.../awwwwwa.../awwwwwa.../awwwwwannn/awwwwwannn/awwwwwa.../rrrrrra.../.r..r...../.r........',
+  redcard: '........../...rrrrr../...rrrrr../...rrrrr../...rrrrr../...rrrrr../...rrrrr../..sssrr.../..sss...../..ss......',
+  cards: '........../.....yyyy./..yyyoyyy./yyyyoyyyy./yyyoyyyyy./yyyoyyyyy./yyyoyyyyy./yyyoyyyy../yyyy....../..........',
+  boot: '........../....rrr.../....rrr.../....rrr.../....rrrr../...rrrrr../rrrrrrrr../rrrrrrrr../w.w.w.w.../..........',
+  plaster: '......nss./.....nssss/....nsssss/...swwsss./..swnwwss./.sswwnws../.ssswws.../sssssn..../ssssn...../.ssn......',
+  suit: '..ssssss../..skssks../..ssssss../...ssss.../kkwwrrwwkk/kkkwrrwkkk/kkkkrrkkkk/kkkkrrkkkk/kkkkrrkkkk/kkkkkkkkkk',
+  pad: '........../..aaaaaa../.aaaaaaaa./adaaaaarba/dddaaaagya/adaaaaaaaa/aaaaddaaaa/aaa....aaa/aa......aa/a........a',
+  battery: '........../........../.wwwwwww../.w.....w../.wr....ww./.wr....ww./.wr....ww./.w.....w../.wwwwwww../..........',
+  party: '.c...y..../...m....g./.g..c.y.../......p..m/...oo...../...ooo..y./..ooooo.../..ypyo..../.oooo...../.oo.......',
+  code: 'kkkkkkkkkk/krkykgkkkk/kkkkkkkkkk/kgkkkkkkkk/kkgkkkkkkk/kkkgkkkkkk/kkgkkkkkkk/kgkkwwwkkk/kkkkkkkkkk/....kk....',
+  giant: '..nnnnnn../..ssssss../..skssks../...ssss.../ssGGGGGGss/ssGGGGGGss/ssGGGGGGss/..nnnnnn../..nn..nn../.nnn..nnn.',
+  grave: '...aaaa.../..aaaaaa../.aaakkaaa./.akkkkkka./.aaakkaaa./.aaakkaaa./.aaakkaaa./.aaaaaaaa./.aaaaaaaa./gggggggggg',
+  goal: '........../wwwwwwwwww/w.d.d.d.dw/wd.d.d.d.w/w.d.d.d.dw/wd.d.d.d.w/w.d.d.d.dw/wd.d.d.d.w/w.d.d.d.dw/gggggggggg',
+  vase: '..bbbbbb../...bbbb.../...cbbc.../..bbbbbb../.bcbccbcb./.bbcbbcbb./.bcbccbcb./..bbbbbb../...bbbb.../..bbbbbb..',
+  oops: '........../..yyyyyy../.yyyyyyyy./.ykkyykky./.yyyyyyyy./.yyyyyyyy./.yyykkyyy./.yykyykyy./..yyyyyy../..........',
+  offside: 'ryryr...../yryry...../ryryr...../yryry...../a........./a........./a........./a........./a........./a.........',
+};
+const TROPHY_PIX = { 'Első vér': 'drop', 'Sorozatgyilkos': 'fire', 'Megállíthatatlan': 'rocket', 'Fal': 'wall', 'Betonvédelem': 'shield', 'Gólzápor': 'rain', 'Megalázás': 'crown', 'Mesterhármas': 'hat', 'Gólgyáros': 'factory', 'Feltámadás': 'phoenix', 'Az utolsó percben': 'clock', 'Maratonista': 'shoe', 'Dávid': 'sling', 'Filléres csapat': 'coin', 'Rablás': 'mask', 'Úriember': 'bow', 'Szent': 'halo', 'Tiki-taka': 'passes', 'Csavarmester': 'curve', 'Távoli bomba': 'bomb', 'Világjáró': 'globe',
+  'Százas klub': 'hundred', 'Kézilabda': 'hand', 'Bemelegítés minek?': 'egg', 'Még le se ült': 'chair', 'Hagyjál másnak is': 'pig', 'Magánszám': 'mic', 'Mindenki sorra kerül': 'team', 'Rossz helyen áll, jó helyre lő': 'arrows', 'Eltévedt kapus': 'glove', 'Kobakkal': 'head', 'Pimasz': 'chip', 'Le se tette': 'bolt', 'Hálószaggató': 'net', 'Ezt gyakoroltuk': 'book', 'Hidegvér': 'ice', 'Köszi, tesó': 'gift',
+  'Hajszálon': 'hair', 'Tűzoltó': 'truck', 'Ünneprontó': 'stop', 'Na most figyelj': 'fist', 'Kesztyűs kéz': 'glove', 'Békegalamb': 'dove', 'Bérletes': 'ticket', 'Menj haza': 'door', 'Holnap meló': 'moon', 'Nincs jobb dolgunk': 'sofa',
+  'Buszsofőr': 'bus', 'Az én labdám': 'ball', 'Spórolós': 'piggy', 'Mesterlövész': 'target', 'Polip': 'octo', 'Zsebtolvaj': 'bag', 'Minek passzolni?': 'ban', 'Forró krumpli': 'potato', 'Szögletkirály': 'flag',
+  'Tízes': 'star', 'Postás': 'mail', 'Aranycsere': 'swap', 'Bolhapiaci Messi': 'tag', 'Házi kedvenc': 'paw', 'Három tüdő': 'lungs',
+  'Hentes': 'cleaver', 'Tízen is elég': 'redcard', 'Kártyagyűjtő': 'cards', 'Bokavadász': 'boot', 'Fél lábbal is': 'plaster',
+  'Edzőváltás': 'suit', 'Kontroller a falon': 'pad', 'Biztos lemerült': 'battery', 'Már ünnepeltem': 'party', 'A script volt': 'code', 'Góliát': 'giant', 'Hősi halál': 'grave', 'Kapu? Milyen kapu?': 'goal', 'Átjáróház': 'door', 'Drága díszlet': 'vase', 'Rossz kapu': 'oops', 'Partjelző barátja': 'offside' };
+function pixel(name, on) { // on: valaki már megszerezte; különben szürke
+  const rows = (PIX[TROPHY_PIX[name]] || PIX.star).split('/'); let s = '';
+  rows.forEach((r, y) => { for (const m of r.matchAll(/([a-zA-Z])\1*/g)) s += `<rect x="${m.index}" y="${y}" width="${m[0].length}" height="1" fill="${PIX_COL[m[1]]}"/>`; });
+  return `<svg class="pix${on ? '' : ' off'}" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true">${s}</svg>`;
+}
 function trophies(u) {
   const ov = teamOvrs(), gapOf = m => { const a = ov.get(key(m[sideOf(m, u)].team))?.ovr, b = ov.get(key(m[sideOf(m, 1 - u)].team))?.ovr; return a && b ? { own: a, gap: a - b } : null; };
   const me = m => sideOf(m, u), op = m => sideOf(m, 1 - u), won = m => winner(m) === u, x = (m, l) => stat(m, me(m), l) ?? 0;
@@ -525,7 +618,7 @@ function trophies(u) {
 function trophyPage() {
   if (!D.matches.length) return empty();
   const t = [0, 1].map(trophies);
-  return `<h1>Trófeák</h1><section class="card"><div class="scroll"><table class="trophies"><tr><th>Kihívás</th>${[0, 1].map(u => `<th><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])} (${t[u].filter(x => x.when).length}/${t[u].length})</th>`).join('')}</tr>${t[0].map((a, i) => `${a.cat !== t[0][i - 1]?.cat ? `<tr class="cat"><th colspan="3">${a.cat}</th></tr>` : ''}<tr><td><b>${a.name}</b><small>${a.desc}</small></td>${[a, t[1][i]].map(x => `<td>${x.when ? `<a class="cup" href="#meccs/${x.when.id}">🏆 <small>${esc(date(x.when.played_at))}</small></a>` : x.goal > 1 ? `<span class="muted">${x.have} / ${x.goal}</span>` : '<span class="muted">Még nincs meg</span>'}</td>`).join('')}</tr>`).join('')}</table></div></section>`;
+  return `<h1>Trófeák</h1><section class="card"><div class="scroll"><table class="trophies"><tr><th>Kihívás</th>${[0, 1].map(u => `<th><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])} (${t[u].filter(x => x.when).length}/${t[u].length})</th>`).join('')}</tr>${t[0].map((a, i) => `${a.cat !== t[0][i - 1]?.cat ? `<tr class="cat"><th colspan="3">${a.cat}</th></tr>` : ''}<tr><td><div class="trophy">${pixel(a.name, a.when || t[1][i].when)}<div><b>${a.name}</b><small>${a.desc}</small></div></div></td>${[a, t[1][i]].map(x => `<td>${x.when ? `<a class="cup" href="#meccs/${x.when.id}">🏆 <small>${esc(date(x.when.played_at))}</small></a>` : x.goal > 1 ? `<span class="muted">${x.have} / ${x.goal}</span>` : '<span class="muted">Még nincs meg</span>'}</td>`).join('')}</tr>`).join('')}</table></div></section>`;
 }
 
 /* ---------- az este képe ---------- */
