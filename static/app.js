@@ -401,29 +401,70 @@ function trophies(u) {
   const ov = teamOvrs(), gapOf = m => { const a = ov.get(key(m[sideOf(m, u)].team))?.ovr, b = ov.get(key(m[sideOf(m, 1 - u)].team))?.ovr; return a && b ? { own: a, gap: a - b } : null; };
   const me = m => sideOf(m, u), op = m => sideOf(m, 1 - u), won = m => winner(m) === u, x = (m, l) => stat(m, me(m), l) ?? 0;
   const count = f => ms => ms.filter(f).length, sum = f => ms => ms.reduce((n, m) => n + f(m), 0), streak = f => ms => { let r = 0, b = 0; for (const m of ms) b = Math.max(b, r = f(m) ? r + 1 : 0); return b; };
-  const hat = m => playerRows([m]).some(p => p.user === u && p.goals >= 3);
+  const memo = f => { const c = new Map; return m => { if (!c.has(m)) c.set(m, f(m)); return c.get(m); }; }; // a lista sokszor végigmegy a meccseken
+  const mine = memo(m => playerRows([m]).filter(p => p.user === u).flatMap(p => p.games)), flow = memo(goalFlow), some = f => count(m => mine(m).some(f));
+  const hat = m => mine(m).some(g => g.goals >= 3), lost = m => winner(m) === 1 - u, gf = m => m[me(m)].goals, ga = m => m[op(m)].goals, has = (m, l) => stat(m, me(m), l) != null, XG = 'Várható gól (xG)';
+  const pstat = (g, l) => g.stats?.find(z => z.label === l)?.value ?? 0, evs = (m, s, t) => m.events.filter(e => e.type === t && e.side === s), most = f => ms => Math.max(0, ...f(ms));
+  const tally = (ms, f) => { const c = new Map; for (const m of ms) for (const g of mine(m)) { const k = key(g.name) + '|' + key(m[me(m)].team); c.set(k, (c.get(k) || 0) + f(g)); } return c.values(); };
+  const lead = (m, a, b) => Math.max(0, ...(flow(m) || []).map(f => f[a] - f[b]));
+  const after = f => ms => ms.filter((m, i) => i && f(m, ms[i - 1], ms.slice(0, i))).length;
   const list = [
+    'Alapok',
     ['Első vér', 'Nyerj egy meccset', 1, count(won)], ['Sorozatgyilkos', 'Nyerj 3 meccset zsinórban', 3, streak(won)], ['Megállíthatatlan', 'Nyerj 10 meccset zsinórban', 10, streak(won)],
     ['Fal', 'Nyerj kapott gól nélkül', 1, count(m => won(m) && m[op(m)].goals === 0)], ['Betonvédelem', '5 meccs kapott gól nélkül', 5, count(m => m[op(m)].goals === 0)],
     ['Gólzápor', 'Lőj 5 gólt egy meccsen', 1, count(m => m[me(m)].goals >= 5)], ['Megalázás', 'Nyerj legalább 5 góllal', 1, count(m => m[me(m)].goals - m[op(m)].goals >= 5)],
     ['Mesterhármas', 'Egy játékosod lőjön 3 gólt egy meccsen', 1, count(hat)], ['Gólgyáros', 'Lőj összesen 50 gólt', 50, sum(m => m[me(m)].goals)],
-    ['Feltámadás', 'Nyerj hátrányból', 1, count(m => won(m) && goalFlow(m)?.some(f => f[me(m)] < f[op(m)]))],
-    ['Az utolsó percben', 'Lőj győztes gólt a 85. perc után', 1, count(m => { const f = goalFlow(m), g = f?.find(z => z[me(m)] === m[op(m)].goals + 1 && z.e.side === me(m)); return won(m) && !!g && g.t >= 85; })],
+    ['Feltámadás', 'Nyerj hátrányból', 1, count(m => won(m) && flow(m)?.some(f => f[me(m)] < f[op(m)]))],
+    ['Az utolsó percben', 'Lőj győztes gólt a 85. perc után', 1, count(m => { const f = flow(m), g = f?.find(z => z[me(m)] === m[op(m)].goals + 1 && z.e.side === me(m)); return won(m) && !!g && g.t >= 85; })],
     ['Maratonista', 'Nyerj hosszabbításban', 1, count(m => won(m) && extraTime(m))], ['Dávid', 'Verj meg egy legalább 4 OVR-rel erősebb csapatot', 1, count(m => won(m) && gapOf(m)?.gap <= -4)],
     ['Filléres csapat', 'Nyerj 75-ös OVR alatti csapattal', 1, count(m => won(m) && gapOf(m)?.own < 75)], ['Rablás', 'Nyerj legalább 0,5-del kevesebb xG-vel', 1, count(m => won(m) && stat(m, op(m), 'Várható gól (xG)') != null && stat(m, me(m), 'Várható gól (xG)') != null && stat(m, op(m), 'Várható gól (xG)') - x(m, 'Várható gól (xG)') >= .5)],
     ['Úriember', '3 meccs zsinórban piros lap nélkül', 3, streak(m => !cardCount(m, me(m), 'red'))], ['Szent', 'Nyerj egyetlen lap nélkül', 1, count(m => won(m) && !cardCount(m, me(m), 'red') && !cardCount(m, me(m), 'yellow'))],
     ['Tiki-taka', '85% passzpontosság egy meccsen', 1, count(m => x(m, 'Passzpontosság %') >= 85)], ['Csavarmester', '10 csavart gól', 10, sum(m => x(m, 'Csavart lövésből gól'))],
-    ['Távoli bomba', 'Gól a 16-oson kívülről', 1, sum(m => x(m, 'Gólok a 16-oson kívül'))], ['Világjáró', 'Nyerj 10 különböző csapattal', 10, ms => new Set(ms.filter(won).map(m => key(m[me(m)].team))).size]];
-  return list.map(([name, desc, goal, f]) => { const have = f(D.matches); let when = null; if (have >= goal) when = D.matches.find((m, i) => f(D.matches.slice(0, i + 1)) >= goal); return { name, desc, goal, have: Math.min(have, goal), when }; });
+    ['Távoli bomba', 'Gól a 16-oson kívülről', 1, sum(m => x(m, 'Gólok a 16-oson kívül'))], ['Világjáró', 'Nyerj 10 különböző csapattal', 10, ms => new Set(ms.filter(won).map(m => key(m[me(m)].team))).size],
+    'Gólok',
+    ['Százas klub', 'Lőj összesen 100 gólt', 100, sum(gf)], ['Kézilabda', 'Nyerj olyan meccset, ahol összesen legalább 10 gól esett', 1, count(m => won(m) && gf(m) + ga(m) >= 10)],
+    ['Bemelegítés minek?', 'Lőj gólt az első 5 percben', 1, count(m => evs(m, me(m), 'goal').some(e => minute(e) != null && minute(e) <= 5))],
+    ['Még le se ült', 'Lőj két gólt 3 percen belül', 1, count(m => { const t = sorted(evs(m, me(m), 'goal')).map(minute).filter(z => z != null); return t.some((z, i) => i && z - t[i - 1] <= 3); })],
+    ['Hagyjál másnak is', 'Egy játékosod lőjön 5 gólt egy meccsen', 1, some(g => g.goals >= 5)], ['Magánszám', 'Egy játékosod lője a csapat összes gólját, legalább hármat', 1, count(m => mine(m).some(g => g.goals >= 3 && g.goals === gf(m)))],
+    ['Mindenki sorra kerül', '5 különböző gólszerző egy meccsen', 1, count(m => mine(m).filter(g => g.goals).length >= 5)], ['Rossz helyen áll, jó helyre lő', 'Lőj gólt védővel', 1, some(g => g.goals && /^(L|R)?C?B$|^[LR]WB$/.test(g.pos || ''))],
+    ['Eltévedt kapus', 'Lőj gólt a kapusoddal', 1, some(g => g.goals && g.pos === 'GK')], ['Kobakkal', 'Lőj fejesgólt', 1, sum(m => x(m, 'Fejesgólok'))], ['Pimasz', 'Lőj gólt emelésből', 1, sum(m => x(m, 'Emelésből gól'))],
+    ['Le se tette', 'Lőj kapásgólt', 1, sum(m => x(m, 'Kapásgólok'))], ['Hálószaggató', 'Lőj gólt erőlövésből', 1, sum(m => x(m, 'Erőlövésből gól'))], ['Ezt gyakoroltuk', '5 gól pontrúgásból', 5, sum(m => x(m, 'Pontrúgásgólok'))],
+    ['Hidegvér', 'Lőj gólt tizenegyesből', 1, count(m => evs(m, me(m), 'goal').some(e => e.penalty))], ['Köszi, tesó', 'Az ellenfél lőjön öngólt neked', 1, count(m => evs(m, me(m), 'goal').some(e => e.own_goal))],
+    'Meccsek és sorozatok',
+    ['Hajszálon', 'Nyerj 5 meccset egyetlen góllal', 5, count(m => won(m) && gf(m) - ga(m) === 1)], ['Tűzoltó', 'Nyerj kétgólos hátrányból', 1, count(m => won(m) && lead(m, op(m), me(m)) >= 2)],
+    ['Ünneprontó', 'Szakítsd meg a másik legalább 3 meccses győzelmi sorozatát', 1, after((m, prev, old) => won(m) && old.length >= 3 && old.slice(-3).every(lost))],
+    ['Na most figyelj', 'Nyerj rögtön egy legalább 4 gólos vereség után', 1, after((m, prev) => won(m) && ga(prev) - gf(prev) >= 4)], ['Kesztyűs kéz', 'Nyerj tizenegyespárbajt', 1, count(m => won(m) && m.home.pens != null)],
+    ['Békegalamb', 'Játsszatok döntetlent', 1, count(m => winner(m) == null)], ['Bérletes', 'Játssz 10 meccset egy este', 10, most(ms => evenings(ms).map(e => e.length))], ['Menj haza', 'Nyerj 7 meccset egy este', 7, most(ms => evenings(ms).map(e => e.filter(won).length))],
+    ['Holnap meló', 'Nyerj este 11 után', 1, count(m => won(m) && (h => h >= 23 || h < 5)(new Date(m.played_at).getHours()))], ['Nincs jobb dolgunk', 'Játssz 100 meccset', 100, ms => ms.length],
+    'Taktika',
+    ['Buszsofőr', 'Nyerj legfeljebb 45% labdabirtoklással', 1, count(m => won(m) && has(m, 'Labdabirtoklás %') && x(m, 'Labdabirtoklás %') <= 45)], ['Az én labdám', '57% labdabirtoklás egy meccsen', 1, count(m => x(m, 'Labdabirtoklás %') >= 57)],
+    ['Spórolós', 'Nyerj legfeljebb 6 lövésből', 1, count(m => won(m) && has(m, 'Lövések') && x(m, 'Lövések') <= 6)], ['Mesterlövész', '90% lövéspontosság legalább 8 lövésből', 1, count(m => x(m, 'Lövések') >= 8 && x(m, 'Lövéspontosság %') >= 90)],
+    ['Polip', '8 védés egy meccsen', 1, count(m => x(m, 'Védések') >= 8)], ['Zsebtolvaj', '25 labdaszerzés egy meccsen', 1, count(m => x(m, 'Labdaszerzések') >= 25)], ['Minek passzolni?', 'Nyerj 80 passz alatt', 1, count(m => won(m) && has(m, 'Passzok') && x(m, 'Passzok') < 80)],
+    ['Forró krumpli', '140 passz egy meccsen', 1, count(m => x(m, 'Passzok') >= 140)], ['Szögletkirály', '6 szöglet egy meccsen', 1, count(m => x(m, 'Szögletek') >= 6)],
+    'Játékosok',
+    ['Tízes', 'Legyen egy 10-es értékelésű játékosod', 1, some(g => g.rating >= 10)], ['Postás', 'Egy játékosod adjon 3 gólpasszt egy meccsen', 1, some(g => g.assists >= 3)], ['Aranycsere', 'Lőj gólt becserélt játékossal', 1, some(g => g.goals && g.on != null)],
+    ['Bolhapiaci Messi', 'Mesterhármas legfeljebb 76-os OVR játékossal', 1, some(g => g.goals >= 3 && g.ovr && g.ovr <= 76)], ['Házi kedvenc', 'Egy játékosod lőjön összesen 10 gólt ugyanabban a csapatban', 10, most(ms => [...tally(ms, g => g.goals)])],
+    ['Három tüdő', 'Egy játékosod fusson 16 km-t egy meccsen', 1, some(g => pstat(g, 'Megtett táv (km)') >= 16)],
+    'Durvulás',
+    ['Hentes', '5 sárga lap egy meccsen', 1, count(m => cardCount(m, me(m), 'yellow') >= 5)], ['Tízen is elég', 'Nyerj piros lappal', 1, count(m => won(m) && cardCount(m, me(m), 'red'))], ['Kártyagyűjtő', 'Gyűjts össze 50 sárga lapot', 50, sum(m => cardCount(m, me(m), 'yellow'))],
+    ['Bokavadász', '7 szabálytalanság egy meccsen', 1, count(m => x(m, 'Szabálytalanságok') >= 7)], ['Fél lábbal is', 'Nyerj úgy, hogy megsérült egy játékosod', 1, count(m => won(m) && evs(m, me(m), 'injury').length)],
+    'Szégyenfal',
+    ['Edzőváltás', 'Kapj ki legalább 5 góllal', 1, count(m => ga(m) - gf(m) >= 5)], ['Kontroller a falon', 'Kapj ki legalább 7 góllal', 1, count(m => ga(m) - gf(m) >= 7)], ['Biztos lemerült', 'Kapj ki 5 meccsen zsinórban', 5, streak(lost)],
+    ['Már ünnepeltem', 'Kapj ki kétgólos előnyből', 1, count(m => lost(m) && lead(m, me(m), op(m)) >= 2)], ['A script volt', 'Kapj ki legalább 0,5-del több xG-vel', 1, count(m => lost(m) && has(m, XG) && stat(m, op(m), XG) != null && x(m, XG) - stat(m, op(m), XG) >= .5)],
+    ['Góliát', 'Kapj ki legalább 4 OVR-rel erősebb csapattal', 1, count(m => lost(m) && gapOf(m)?.gap >= 4)], ['Hősi halál', 'Kapj ki úgy, hogy volt mesterhármasod', 1, count(m => lost(m) && hat(m))], ['Kapu? Milyen kapu?', 'Ne lőj gólt egy meccsen', 1, count(m => gf(m) === 0)],
+    ['Átjáróház', 'Kapj összesen 100 gólt', 100, sum(ga)], ['Drága díszlet', 'Egy legalább 85-ös OVR játékosod kapjon 6 alatti értékelést', 1, some(g => g.ovr >= 85 && g.rating != null && g.rating < 6)],
+    ['Rossz kapu', 'Lőj öngólt', 1, count(m => evs(m, op(m), 'goal').some(e => e.own_goal))], ['Partjelző barátja', '4 les egy meccsen', 1, count(m => x(m, 'Lesek') >= 4)]];
+  let cat = '';
+  return list.flatMap(row => { if (typeof row === 'string') { cat = row; return []; } const [name, desc, goal, f] = row, have = f(D.matches); let when = null; if (have >= goal) when = D.matches.find((m, i) => f(D.matches.slice(0, i + 1)) >= goal); return { cat, name, desc, goal, have: Math.min(have, goal), when }; });
 }
 function trophyPage() {
   if (!D.matches.length) return empty();
   const t = [0, 1].map(trophies);
-  return `<h1>Trófeák</h1><section class="card"><div class="scroll"><table class="trophies"><tr><th>Kihívás</th>${[0, 1].map(u => `<th><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])} (${t[u].filter(x => x.when).length}/${t[u].length})</th>`).join('')}</tr>${t[0].map((a, i) => `<tr><td><b>${a.name}</b><small>${a.desc}</small></td>${[a, t[1][i]].map(x => `<td>${x.when ? `<a class="cup" href="#meccs/${x.when.id}">🏆 <small>${esc(date(x.when.played_at))}</small></a>` : x.goal > 1 ? `<span class="muted">${x.have} / ${x.goal}</span>` : '<span class="muted">Még nincs meg</span>'}</td>`).join('')}</tr>`).join('')}</table></div></section>`;
+  return `<h1>Trófeák</h1><section class="card"><div class="scroll"><table class="trophies"><tr><th>Kihívás</th>${[0, 1].map(u => `<th><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])} (${t[u].filter(x => x.when).length}/${t[u].length})</th>`).join('')}</tr>${t[0].map((a, i) => `${a.cat !== t[0][i - 1]?.cat ? `<tr class="cat"><th colspan="3">${a.cat}</th></tr>` : ''}<tr><td><b>${a.name}</b><small>${a.desc}</small></td>${[a, t[1][i]].map(x => `<td>${x.when ? `<a class="cup" href="#meccs/${x.when.id}">🏆 <small>${esc(date(x.when.played_at))}</small></a>` : x.goal > 1 ? `<span class="muted">${x.have} / ${x.goal}</span>` : '<span class="muted">Még nincs meg</span>'}</td>`).join('')}</tr>`).join('')}</table></div></section>`;
 }
 
 /* ---------- az este képe ---------- */
-function evenings() { const out = []; D.matches.forEach((m, i) => { if (!i || new Date(m.played_at) - new Date(D.matches[i - 1].played_at) >= 216e5) out.push([]); out.at(-1).push(m); }); return out; }
+function evenings(ms = D.matches) { const out = []; ms.forEach((m, i) => { if (!i || new Date(m.played_at) - new Date(ms[i - 1].played_at) >= 216e5) out.push([]); out.at(-1).push(m); }); return out; }
 const day = m => new Date(m.played_at).toLocaleDateString('hu-HU', { year: 'numeric', month: 'long', day: 'numeric' });
 function eveningPage(id) {
   const ev = evenings(); if (!ev.length) return empty();
