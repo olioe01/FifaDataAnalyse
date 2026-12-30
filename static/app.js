@@ -9,7 +9,7 @@ const SIDES = ['home', 'away'], other = s => s === 'home' ? 'away' : 'home';
 const date = s => new Date(s).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const localNow = (t = Date.now()) => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
 let D = { all: [], players: [], matches: [], names: ['', ''] }, draft = null, busy = false, dirty = false;
-const filter = { n: '0', team: '' }, pf = { q: '', user: '', min: '1', sort: 'goals', dir: -1 };
+const filter = { n: '0', team: '' }, pf = { q: '', user: '', line: '', min: '1', sort: 'goals', dir: -1 };
 
 async function api(method, url, body) {
   let r;
@@ -148,6 +148,14 @@ const cardCount = (m, s, type) => Math.max(m.events.filter(e => e.type === type 
 const extraTime = m => m.clock >= 105 || m.events.some(e => parseInt(e.minute) > 90);
 const scoreText = m => `${m.home.goals}–${m.away.goals}` + (m.home.pens != null ? ` (${m.home.pens}–${m.away.pens} tiz.)` : '');
 
+const LINES = { gk: 'Kapus', def: 'Védő', mid: 'Középpályás', att: 'Támadó' };
+const lineOf = pos => /^GK$/.test(pos) ? 'gk' : /^([LR]?CB|[LR]W?B|SW)$/.test(pos) ? 'def' : /^[LRC]*[DA]?M$/.test(pos) ? 'mid' : /^([LR]?[SCLR]?[FWST]|ST)$/.test(pos) ? 'att' : null;
+function mainLine(games) { // ahol a legtöbbször játszott; egyenlőnél a legutóbbi számít
+  const c = {}; let best = null;
+  for (const g of [...games].reverse()) { const l = lineOf(g.pos || ''); if (l) c[l] = (c[l] || 0) + 1; }
+  for (const l in c) if (!best || c[l] > c[best]) best = l;
+  return best;
+}
 function playerRows(ms) {
   const map = new Map;
   for (const m of ms) for (const s of SIDES) {
@@ -181,7 +189,7 @@ function playerRows(ms) {
   }
   for (const p of map.values()) {
     const rs = p.games.map(g => g.rating).filter(r => r != null);
-    p.n = p.games.length; p.rated = rs.length; p.avg = avg(rs); p.best = rs.length ? Math.max(...rs) : null; p.ovr = faceOf(p.name, p.team).ovr ?? null;
+    p.line = mainLine(p.games); p.n = p.games.length; p.rated = rs.length; p.avg = avg(rs); p.best = rs.length ? Math.max(...rs) : null; p.ovr = faceOf(p.name, p.team).ovr ?? null;
   }
   return [...map.values()];
 }
@@ -763,14 +771,15 @@ const PCOLS = [['name', 'Játékos'], ['team', 'Csapat'], ['user', 'Kinél'], ['
 function playerTable() {
   const k = pf.sort;
   const all = teamRows(filtered()), q = key(pf.q), exact = all.some(p => key(p.name) === q); // pontos névre csak az a játékos
-  const rows = all.filter(p => (exact ? key(p.name) === q : key(p.name + ' ' + p.team).includes(q)) && (pf.user === '' || p.user === +pf.user) && p.n >= +pf.min)
+  const rows = all.filter(p => (exact ? key(p.name) === q : key(p.name + ' ' + p.team).includes(q)) && (pf.user === '' || p.user === +pf.user) && (!pf.line || p.line === pf.line) && p.n >= +pf.min)
     .sort((a, b) => { const x = a[k], y = b[k]; if (x == null || y == null) return (x == null) - (y == null); return pf.dir * (typeof x === 'string' ? x.localeCompare(y, 'hu') : x - y) || b.goals - a.goals || a.name.localeCompare(b.name, 'hu'); });
-  return `<table><thead><tr>${PCOLS.map(([c, l], i) => `<th class="${i > 2 ? 'n' : ''}" ${c === k ? `aria-sort="${pf.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-sort="${c}" class="${c === k ? 'on' : ''}">${l}${c === k ? (pf.dir > 0 ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(p => `<tr class="click" tabindex="0" data-player="${esc(p.id)}"><td>${face(p.name, p.team, 'sm')}${esc(p.name)}</td><td>${crest(p.team, 'sm')}${esc(p.team)}</td><td><i class="dot" style="background:var(--u${p.user})"></i>${esc(D.names[p.user])}</td><td class="n">${p.n}</td><td class="n">${p.goals}</td><td class="n">${p.assists}</td><td class="n">${p.yellow}</td><td class="n">${p.red}</td><td class="n">${p.potm || ''}</td><td class="n">${p.ovr ?? '–'}</td><td class="n"><span class="rate ${grade(p.avg)}">${fmt(p.avg, 2)}</span></td><td class="n"><span class="rate ${grade(p.best)}">${fmt(p.best)}</span></td></tr>`).join('') || '<tr><td colspan="12" class="muted">Nincs találat.</td></tr>'}</tbody></table>`;
+  return `<table><thead><tr>${PCOLS.map(([c, l], i) => `<th class="${i > 2 ? 'n' : ''}" ${c === k ? `aria-sort="${pf.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-sort="${c}" class="${c === k ? 'on' : ''}">${l}${c === k ? (pf.dir > 0 ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(p => `<tr class="click" tabindex="0" data-player="${esc(p.id)}"><td>${face(p.name, p.team, 'sm')}<span class="nm">${esc(p.name)}${p.line ? `<small>${LINES[p.line]}</small>` : ''}</span></td><td>${crest(p.team, 'sm')}${esc(p.team)}</td><td><i class="dot" style="background:var(--u${p.user})"></i>${esc(D.names[p.user])}</td><td class="n">${p.n}</td><td class="n">${p.goals}</td><td class="n">${p.assists}</td><td class="n">${p.yellow}</td><td class="n">${p.red}</td><td class="n">${p.potm || ''}</td><td class="n">${p.ovr ?? '–'}</td><td class="n"><span class="rate ${grade(p.avg)}">${fmt(p.avg, 2)}</span></td><td class="n"><span class="rate ${grade(p.best)}">${fmt(p.best)}</span></td></tr>`).join('') || '<tr><td colspan="12" class="muted">Nincs találat.</td></tr>'}</tbody></table>`;
 }
 function players() {
   if (!D.matches.length) return empty();
   return `<div class="row between"><h1>Játékosok</h1>${filterRow()}</div><section class="card"><div class="row filters" style="margin-bottom:12px"><input type="search" data-pf="q" list="pnames" placeholder="Játékos vagy csapat" aria-label="Keresés" value="${esc(pf.q)}"><datalist id="pnames">${[...new Set(teamRows(filtered()).map(p => p.name))].sort((a, b) => a.localeCompare(b, 'hu')).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
   <select data-pf="user" aria-label="Kinél"><option value="">Bárkinél</option>${D.names.map((n, u) => `<option value="${u}" ${pf.user === '' + u ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+  <select data-pf="line" aria-label="Poszt"><option value="">Minden poszt</option>${Object.entries(LINES).map(([k, l]) => `<option value="${k}" ${pf.line === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
   <select data-pf="min" aria-label="Minimum meccsszám">${[1, 3, 5, 10].map(n => `<option value="${n}" ${pf.min === '' + n ? 'selected' : ''}>Legalább ${n} meccs</option>`).join('')}</select><span class="muted small">Sorra kattintva látszanak a meccsei.</span></div><div class="scroll" id="ptable">${playerTable()}</div></section>`;
 }
 function togglePlayer(tr) {
