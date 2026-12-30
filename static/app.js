@@ -192,25 +192,28 @@ function facts(ms) {
   const title = m => `${m.home.team} ${scoreText(m)} ${m.away.team}, ${date(m.played_at)}`;
   const top = (a, f) => a.reduce((b, x) => f(x) > (b ? f(b) : -Infinity) ? x : b, null);
   const ps = playerRows(ms);
+  // emberenként összegezve, akárhányan vagytok; csak azok, akik játszottak ezeken a meccseken
+  const U = D.names.map((_, u) => u).filter(u => ms.some(m => SIDES.some(s => userOf(m, s) === u))), per = (f, list = ms) => D.names.map((_, u) => list.reduce((n, m) => n + SIDES.reduce((k, s) => k + (userOf(m, s) === u ? f(m, s) : 0), 0), 0));
+  const each = (v, say = x => x) => U.map(u => `${N[u]} ${say(v[u])}`).join(', '), some = v => v.some(Boolean);
   const sc = top(ps, p => p.goals); if (sc?.goals) add(`${sc.name} a gólkirály: ${sc.goals} gól`, `${N[sc.user]}, ${sc.team}, ${sc.n} meccs`, pic(sc));
   const need = Math.min(3, ms.length);
   const br = top(ps.filter(p => p.rated >= need), p => p.avg); if (br) add(`${br.name} a legjobb átlagértékelésű: ${fmt(br.avg, 2)}`, `${N[br.user]}, legalább ${need} értékelt meccsből`, pic(br));
   const bg = top(ps.flatMap(p => p.games), g => g.rating ?? -1); if (bg?.rating != null) add(`A legjobb egyéni meccs: ${bg.name}, ${fmt(bg.rating)}`, title(bg.m), gp(bg));
   const hat = ps.map(p => [p, p.games.filter(g => g.goals >= 3).length]).filter(x => x[1]); const ht = top(hat, x => x[1]); if (ht) add(`Mesterhármasok: ${hat.reduce((n, x) => n + x[1], 0)}, a legtöbb ${ht[0].name} neve mellett (${ht[1]})`, `${N[ht[0].user]}, ${ht[0].team}`, pic(ht[0]));
   const xm = ms.filter(m => SIDES.every(s => stat(m, s, 'Várható gól (xG)') != null));
-  if (xm.length) { const d = [0, 1].map(u => xm.reduce((n, m) => n + m[sideOf(m, u)].goals - stat(m, sideOf(m, u), 'Várható gól (xG)'), 0)), b = d[0] >= d[1] ? 0 : 1, sg = x => (x > 0 ? '+' : '') + fmt(x); add(`${N[b]} használja ki jobban a helyzeteit: ${sg(d[b])} gól a várhatóhoz képest`, `${N[1 - b]}: ${sg(d[1 - b])} (${xm.length} meccs xG-adata alapján)`); }
+  if (xm.length) { const d = per((m, s) => m[s].goals - stat(m, s, 'Várható gól (xG)'), xm), in_ = U.filter(u => xm.some(m => SIDES.some(s => userOf(m, s) === u))).sort((a, b) => d[b] - d[a]), sg = x => (x > 0 ? '+' : '') + fmt(x); add(`${N[in_[0]]} használja ki jobban a helyzeteit: ${sg(d[in_[0]])} gól a várhatóhoz képest`, `${in_.slice(1).map(u => `${N[u]}: ${sg(d[u])}`).join(', ')} (${xm.length} meccs xG-adata alapján)`); }
   const cd = top(ps, p => p.yellow + 3 * p.red); if (cd && cd.yellow + cd.red) add(`${cd.name} a legdurvább: ${cd.yellow} sárga, ${cd.red} piros`, `${N[cd.user]}, ${cd.team}`, pic(cd));
-  const bw = top(ms, m => Math.abs(m.home.goals - m.away.goals)); if (bw && bw.home.goals !== bw.away.goals) add(`Legnagyobb győzelem: ${bw.who[winSide(bw)]}`, title(bw), crest(bw[sideOf(bw, winner(bw))].team));
-  let run = 0, last = null, best = 0, who = null;
-  for (const m of ms) { const w = winner(m); run = w != null && w === last ? run + 1 : 1; last = w; if (w != null && run > best) { best = run; who = w; } }
+  const bw = top(ms, m => Math.abs(m.home.goals - m.away.goals)); if (bw && bw.home.goals !== bw.away.goals) add(`Legnagyobb győzelem: ${bw.who[winSide(bw)]}`, title(bw), crest(bw[winSide(bw)].team));
+  let best = 0, who = null; const run = D.names.map(() => 0);
+  for (const m of ms) { const w = winner(m); for (const s of SIDES) { const u = userOf(m, s); run[u] = u === w ? run[u] + 1 : 0; if (run[u] > best) { best = run[u]; who = u; } } }
   if (best > 1) add(`Leghosszabb győzelmi sorozat: ${best} meccs`, N[who]);
   // Csak ott számolható, ahol minden gólnak megvan a perce.
   const full = ms.filter(m => { const g = m.events.filter(e => e.type === 'goal'); return g.length === m.home.goals + m.away.goals && g.length && g.every(e => minute(e) != null); });
-  const back = [0, 0];
-  for (const m of full) { const w = winner(m); if (w == null) continue; const ws = sideOf(m, w); let d = 0, behind = false; for (const e of sorted(m.events)) if (e.type === 'goal') { d += e.side === ws ? 1 : -1; if (d < 0) behind = true; } if (behind) back[w]++; }
-  if (back[0] + back[1]) add(`Fordítások: ${N[0]} ${back[0]}, ${N[1]} ${back[1]}`, `Hátrányból megnyert meccsek (${full.length} meccsnél ismert minden gól perce)`);
+  const back = D.names.map(() => 0);
+  for (const m of full) { const w = winner(m); if (w == null) continue; const ws = winSide(m); let d = 0, behind = false; for (const e of sorted(m.events)) if (e.type === 'goal') { d += e.side === ws ? 1 : -1; if (d < 0) behind = true; } if (behind) back[w]++; }
+  if (some(back)) add(`Fordítások: ${each(back)}`, `Hátrányból megnyert meccsek (${full.length} meccsnél ismert minden gól perce)`);
   const games = ps.flatMap(p => p.games), when = g => title(g.m);
-  const pm = [0, 1].map(u => ps.filter(p => p.user === u).reduce((n, p) => n + p.potm, 0)); if (pm[0] + pm[1]) add(`Meccs embere díjak: ${N[0]} ${pm[0]}, ${N[1]} ${pm[1]}`, 'Hányszor volt nálatok a meccs legjobbja');
+  const pm = D.names.map((_, u) => ps.filter(p => p.user === u).reduce((n, p) => n + p.potm, 0)); if (some(pm)) add(`Meccs embere díjak: ${each(pm)}`, 'Hányszor volt nálatok a meccs legjobbja');
   const hero = top(games.filter(g => g.ovr && g.rating >= 8), g => 100 - g.ovr); if (hero) add(`Olcsó hős: ${hero.name}, ${hero.ovr}-es összértékkel ${fmt(hero.rating)}-t játszott`, when(hero), gp(hero));
   const flop = top(games.filter(g => g.ovr >= 85 && g.rating != null && g.rating < 6.5), g => g.ovr - 3 * g.rating); if (flop) add(`Sztár, aki eltűnt: ${flop.name} (${flop.ovr}), értékelése ${fmt(flop.rating)}`, when(flop), gp(flop));
   const joker = top(games.filter(g => g.on != null && g.goals), g => g.goals); if (joker) add(`A legjobb csere: ${joker.name}, ${Math.floor(joker.on)}. percben beállt és ${joker.goals} gólt lőtt`, when(joker), gp(joker));
@@ -222,17 +225,35 @@ function facts(ms) {
   most('Labdaszerzések', (n, v) => `Porszívó: ${n}, ${v} labdaszerzés egy meccsen`);
   const goals = ms.flatMap(m => m.events.filter(e => e.type === 'goal' && minute(e) != null).map(e => ({ e, m, t: minute(e) })));
   const fast = top(goals, g => -g.t); if (fast) add(`Leggyorsabb gól: ${fast.e.player || fast.m[fast.e.side].team}, ${fast.e.minute}. perc`, title(fast.m), fast.e.player ? face(fast.e.player, fast.m[fast.e.side].team) : crest(fast.m[fast.e.side].team));
-  const late = [0, 1].map(u => goals.filter(g => g.t >= 85 && userOf(g.m, g.e.side) === u).length); if (late[0] + late[1]) add(`Gólok a 85. perc után: ${N[0]} ${late[0]}, ${N[1]} ${late[1]}`, 'Hosszabbítással együtt');
-  const shots = l => [0, 1].map(u => ms.reduce((n, m) => n + (stat(m, sideOf(m, u), l) ?? 0), 0));
+  const late = D.names.map((_, u) => goals.filter(g => g.t >= 85 && userOf(g.m, g.e.side) === u).length); if (some(late)) add(`Gólok a 85. perc után: ${each(late)}`, 'Hosszabbítással együtt');
+  const shots = l => per((m, s) => stat(m, s, l) ?? 0);
   const fin = shots('Csavart lövésből gól'), box = shots('Gólok a 16-oson kívül');
-  if (fin[0] + fin[1]) add(`Csavart gólok: ${N[0]} ${fin[0]}, ${N[1]} ${fin[1]}`, `16-oson kívülről: ${N[0]} ${box[0]}, ${N[1]} ${box[1]}`);
-  const rob = top(ms.filter(m => winner(m) != null && SIDES.every(s => stat(m, s, 'Várható gól (xG)') != null)), m => { const w = sideOf(m, winner(m)); return stat(m, other(w), 'Várható gól (xG)') - stat(m, w, 'Várható gól (xG)'); });
-  if (rob) { const w = sideOf(rob, winner(rob)), a = stat(rob, w, 'Várható gól (xG)'), b = stat(rob, other(w), 'Várható gól (xG)'); if (b > a) add(`Legnagyobb rablás: ${rob.who[w]} nyert ${fmt(a, 2)} xG-vel ${fmt(b, 2)} ellen`, title(rob), crest(rob[w].team)); }
+  if (some(fin)) add(`Csavart gólok: ${each(fin)}`, `16-oson kívülről: ${each(box)}`);
+  const rob = top(ms.filter(m => winner(m) != null && SIDES.every(s => stat(m, s, 'Várható gól (xG)') != null)), m => { const w = winSide(m); return stat(m, other(w), 'Várható gól (xG)') - stat(m, w, 'Várható gól (xG)'); });
+  if (rob) { const w = winSide(rob), a = stat(rob, w, 'Várható gól (xG)'), b = stat(rob, other(w), 'Várható gól (xG)'); if (b > a) add(`Legnagyobb rablás: ${rob.who[w]} nyert ${fmt(a, 2)} xG-vel ${fmt(b, 2)} ellen`, title(rob), crest(rob[w].team)); }
   const et = ms.filter(extraTime).length; if (et) add(`Hosszabbítás: ${et} meccs`, `${ms.length} meccsből`);
-  const inj = [0, 1].map(u => ms.flatMap(m => m.events.filter(e => e.type === 'injury' && userOf(m, e.side) === u).map(e => e.player || `ismeretlen (${m[e.side].team})`)));
+  const inj = D.names.map((_, u) => u).map(u => ms.flatMap(m => m.events.filter(e => e.type === 'injury' && userOf(m, e.side) === u).map(e => e.player || `ismeretlen (${m[e.side].team})`)));
   const tallied = a => [...new Set(a)].map(n => [n, a.filter(x => x === n).length]).sort((a, b) => b[1] - a[1]).map(([n, c]) => c > 1 ? `${n} (${c})` : n).join(', ');
-  if (inj[0].length + inj[1].length) add(`Sérülések: ${N[0]} ${inj[0].length}, ${N[1]} ${inj[1].length}`, [0, 1].filter(u => inj[u].length).map(u => `${N[u]}: ${tallied(inj[u])}`).join('\n'));
+  if (inj.some(a => a.length)) add(`Sérülések: ${each(inj, a => a.length)}`, U.filter(u => inj[u].length).map(u => `${N[u]}: ${tallied(inj[u])}`).join('\n'));
   return out;
+}
+
+const factList = list => `<ul class="facts">${list.map(([a, b, c]) => `<li>${c || '<span class="face none"></span>'}<div>${esc(a)}<small>${esc(b)}</small></div></li>`).join('') || '<li class="muted">Rögzíts gólokat és értékeléseket, és itt megjelennek.</li>'}</ul>`;
+function personFacts(u, ms) { // egy ember érdekességei a „Mindenki” nézetben
+  const out = [], add = (t, d, pic = '') => out.push([t, d, pic]), side = m => userOf(m, 'home') === u ? 'home' : 'away';
+  const mine = ms.filter(m => SIDES.some(s => userOf(m, s) === u)), title = m => `${m.home.team} ${scoreText(m)} ${m.away.team}, ${m.who[other(side(m))]} ellen`;
+  const top = (a, f) => a.reduce((b, x) => f(x) > (b ? f(b) : 0) ? x : b, null), group = f => { const g = new Map; for (const m of mine) { const [k, name] = f(m), r = g.get(k) || { name, n: 0, w: 0, l: 0 }; r.n++; const w = winner(m); if (w === u) r.w++; else if (w != null) r.l++; g.set(k, r); } return [...g.values()]; };
+  const ps = playerRows(mine).filter(p => p.user === u), sc = top(ps, p => p.goals), need = Math.min(2, mine.length), av = top(ps.filter(p => p.rated >= need), p => p.avg), cd = top(ps, p => p.yellow + 3 * p.red);
+  if (sc) add(`Gólkirálya: ${sc.name}, ${sc.goals} gól`, `${sc.team}, ${sc.n} meccs`, face(sc.name, sc.team));
+  if (av) add(`Legjobb átlaga: ${av.name}, ${fmt(av.avg, 2)}`, `${av.team}, ${av.rated} értékelt meccs`, face(av.name, av.team));
+  const tm = top(group(m => [key(m[side(m)].team), m[side(m)].team]), r => r.n + r.w / 100); if (tm) add(`Kedvenc csapata: ${tm.name}`, `${tm.n} meccs, ${tm.w} győzelem`, crest(tm.name));
+  const gd = m => m[side(m)].goals - m[other(side(m))].goals, win = top(mine, gd), loss = top(mine, m => -gd(m));
+  if (win) add('Legnagyobb győzelme', title(win), crest(win[side(win)].team)); if (loss) add('Legnagyobb égése', title(loss), crest(loss[other(side(loss))].team));
+  let run = 0, best = 0; for (const m of mine) best = Math.max(best, run = winner(m) === u ? run + 1 : 0); if (best > 1) add(`Leghosszabb győzelmi sorozata: ${best} meccs`, `${mine.length} meccsből ${mine.filter(m => winner(m) === u).length} győzelem`);
+  const foes = group(m => [m.who[other(side(m))], m.who[other(side(m))]]), bad = top(foes.filter(r => r.l > r.w), r => r.l), good = top(foes.filter(r => r.w > r.l), r => r.w);
+  if (bad) add(`Mumusa: ${bad.name}`, `${bad.n} meccsből ${bad.l} vereség ellene`); if (good) add(`Kedvenc ellenfele: ${good.name}`, `${good.n} meccsből ${good.w} győzelem ellene`);
+  if (cd) add(`A legdurvább embere: ${cd.name}`, `${cd.yellow} sárga, ${cd.red} piros, ${cd.team}`, face(cd.name, cd.team));
+  return mine.length ? factList(out) : '<p class="muted" style="margin:0">Még nincs meccse ebben a szűrésben.</p>';
 }
 
 /* ---------- grafikonok ---------- */
@@ -701,7 +722,8 @@ function everyone() {
   const ms = filtered(), goals = ms.reduce((n, m) => n + m.home.goals + m.away.goals, 0);
   return `<div class="row between"><h1>Áttekintés</h1>${filterRow()}</div>${ranking(ms)}
   <section class="card"><div class="tiles" style="margin-top:0"><div class="tile"><span class="muted small">Meccsek</span><b>${ms.length}</b></div><div class="tile"><span class="muted small">Összes gól</span><b>${goals}</b></div><div class="tile"><span class="muted small">Gól meccsenként</span><b>${fmt(ms.length ? goals / ms.length : null, 2)}</b></div></div></section>
-  <section class="card"><h2>Legutóbbi meccsek</h2>${matchTable(ms.slice(-8))}</section>`;
+  <section class="card"><h2>Legutóbbi meccsek</h2>${matchTable(ms.slice(-8))}</section>
+  ${ms.length ? `<section class="card wide"><h2>Érdekességek</h2>${factList(facts(ms))}</section><div class="grid2">${D.names.map((n, u) => `<section class="card"><h2><i class="dot" style="background:var(--u${u})"></i>${esc(n)} érdekességei</h2>${personFacts(u, ms)}</section>`).join('')}</div>` : ''}`;
 }
 function overview() {
   if (!D.matches.length) return empty();
@@ -732,7 +754,7 @@ function overview() {
   ${stars(ms)}
   <div class="grid2"><section class="card"><h2>Gólkülönbség meccsenként</h2>${legend()}${diffChart(ms)}</section>
   <section class="card"><h2>Mikor esnek a gólok (perc)</h2>${legend()}${minuteChart(ms)}</section></div>
-  <div class="grid2"><section class="card"><h2>Érdekességek</h2><ul class="facts">${facts(ms).map(([a, b, c]) => `<li>${c || '<span class="face none"></span>'}<div>${esc(a)}<small>${esc(b)}</small></div></li>`).join('') || '<li class="muted">Rögzíts gólokat és értékeléseket, és itt megjelennek.</li>'}</ul></section>
+  <div class="grid2"><section class="card"><h2>Érdekességek</h2>${factList(facts(ms))}</section>
   <section class="card"><h2>Átlagok összehasonlítása</h2><div class="scroll"><table><tr><th></th><th class="n">${N[0]}</th><th class="n">${N[1]}</th><th class="n">Meccs</th></tr>${comp.map(r => `<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n">${r[2]}</td><td class="n muted">${ms.length}</td></tr>`).join('')}${stRows}</table></div>${stMore ? `<details><summary>Lövéstípusok, passzok, védekezés</summary><div class="scroll"><table>${stMore}</table></div></details>` : ''}</section></div>
   <section class="card"><h2>Csapatok mérlege</h2><div class="scroll"><table><tr><th>Csapat</th><th>Ki játszott vele</th><th class="n">Meccs</th><th class="n">Gy</th><th class="n">D</th><th class="n">V</th><th class="n">Gólok</th><th class="n">Győzelmi arány</th></tr>${tmRows}</table></div></section>`;
 }
