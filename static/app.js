@@ -720,11 +720,12 @@ async function artImg(path) { if (!path) return null; try { return await loadImg
 async function drawEvening(ms) {
   const c = $('#evening'), g = c.getContext('2d'), X = 60, WD = 1080, css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim(), N = D.names;
   const games = playerRows(ms).flatMap(p => p.games).filter(x => x.rating != null), pts = x => x.rating * 10 + x.goals * 3 + x.assists * 2 + (x.potm ? 5 : 0);
-  const hero = [...games].sort((a, b) => pts(b) - pts(a))[0], flop = [...games].sort((a, b) => a.rating - b.rating || (b.ovr ?? 0) - (a.ovr ?? 0))[0], loss = [...ms].filter(m => winner(m) != null).sort((a, b) => Math.abs(b.home.goals - b.away.goals) - Math.abs(a.home.goals - a.away.goals))[0];
+  const hero = [...games].sort((a, b) => pts(b) - pts(a))[0], bad = [...games].sort((a, b) => a.rating - b.rating || (b.ovr ?? 0) - (a.ovr ?? 0)), flop = bad[0], loss = [...ms].filter(m => winner(m) != null).sort((a, b) => Math.abs(b.home.goals - b.away.goals) - Math.abs(a.home.goals - a.away.goals))[0];
+  const field = lineOf(flop?.pos || '') === 'gk' ? bad.find(g => ![null, 'gk'].includes(lineOf(g.pos || ''))) : null; // ha kapus a csalódás, kell egy mezőnyjátékos is
   const src = x => x && faceOf(x.name, x.m[x.s].team).src, crestImg = async t => { for (let c, last; (c = crestSrc(t)) && c !== last; last = c) { const i = await artImg(c); if (i) return i; } return null; };
-  const [hi, fi] = [await artImg(src(hero)), await artImg(src(flop))], cr = new Map; for (const m of ms) for (const s of SIDES) if (!cr.has(key(m[s].team))) cr.set(key(m[s].team), await crestImg(m[s].team));
+  const [hi, fi, mi] = [await artImg(src(hero)), await artImg(src(flop)), await artImg(src(field))], cr = new Map; for (const m of ms) for (const s of SIDES) if (!cr.has(key(m[s].team))) cr.set(key(m[s].team), await crestImg(m[s].team));
   if (!c.isConnected) return;
-  const ROW = 58, top = 400, cards = top + ms.length * ROW + 40, H = cards + (hero ? 270 : 0) + (loss ? 130 : 0) + 50;
+  const ROW = 58, top = 400, cards = top + ms.length * ROW + 40, below = cards + (hero ? 270 : 0) + (field ? 270 : 0), H = below + (loss ? 130 : 0) + 50;
   c.width = WD; c.height = H;
   const font = (s, w = 400) => g.font = `${w} ${s}px system-ui,"Segoe UI",sans-serif`;
   const text = (t, x, y, s, w, fill = col('--text'), align = 'left', max = 960) => { font(s, w); g.fillStyle = fill; g.textAlign = align; while (g.measureText(t).width > max && s > 14) font(--s, w); g.fillText(t, x, y, max); };
@@ -743,13 +744,14 @@ async function drawEvening(ms) {
     round(cr.get(key(m[a].team)), 398, y + 4, 50); round(cr.get(key(m[b].team)), 632, y + 4, 50);
     text(`${m[a].goals}–${m[b].goals}`, WD / 2, y + 40, 32, 800, undefined, 'center'); if (win != null) { g.fillStyle = col('--u' + win); g.fillRect(win ? 1014 : X, y, 6, ROW); }
   });
-  const person = (x, title, p, img) => {
-    box(x, cards, 470, 240); if (img) { g.save(); g.beginPath(); g.roundRect(x + 24, cards + 58, 120, 158, 10); g.clip(); const k = Math.max(120 / img.width, 158 / img.height); g.drawImage(img, x + 84 - img.width * k / 2, cards + 58, img.width * k, img.height * k); g.restore(); } else { g.fillStyle = '#ffffff14'; g.fillRect(x + 24, cards + 58, 120, 158); text(initials(p.name), x + 84, cards + 152, 40, 700, col('--muted'), 'center'); }
-    text(title, x + 24, cards + 40, 22, 600, col('--muted')); text(p.name, x + 168, cards + 92, 32, 700, undefined, 'left', 280); text(`${p.m.who[p.s]}, ${p.m[p.s].team}`, x + 168, cards + 126, 22, 400, col('--muted'), 'left', 280);
-    text(fmt(p.rating), x + 168, cards + 188, 48, 800, col({ top: '--top', good: '--good', mid: '--mid', low: '--low', bad: '--badr' }[grade(p.rating)])); text(`${p.goals} gól, ${p.assists} gólpassz${p.ovr ? ', OVR ' + p.ovr : ''}`, x + 168, cards + 216, 20, 400, col('--muted'), 'left', 280);
+  const person = (x, title, p, img, cy = cards, w = 470) => {
+    box(x, cy, w, 240); if (img) { g.save(); g.beginPath(); g.roundRect(x + 24, cy + 58, 120, 158, 10); g.clip(); const k = Math.max(120 / img.width, 158 / img.height); g.drawImage(img, x + 84 - img.width * k / 2, cy + 58, img.width * k, img.height * k); g.restore(); } else { g.fillStyle = '#ffffff14'; g.fillRect(x + 24, cy + 58, 120, 158); text(initials(p.name), x + 84, cy + 152, 40, 700, col('--muted'), 'center'); }
+    text(title, x + 24, cy + 40, 22, 600, col('--muted')); text(p.name, x + 168, cy + 92, 32, 700, undefined, 'left', w - 190); text(`${p.m.who[p.s]}, ${p.m[p.s].team}`, x + 168, cy + 126, 22, 400, col('--muted'), 'left', w - 190);
+    text(fmt(p.rating), x + 168, cy + 188, 48, 800, col({ top: '--top', good: '--good', mid: '--mid', low: '--low', bad: '--badr' }[grade(p.rating)])); text(`${p.goals} gól, ${p.assists} gólpassz${p.ovr ? ', OVR ' + p.ovr : ''}`, x + 168, cy + 216, 20, 400, col('--muted'), 'left', w - 190);
   };
   if (hero) { person(X, 'Az este embere', hero, hi); person(550, 'Az este csalódása', flop, fi); }
-  if (loss) { const y = cards + (hero ? 270 : 0), l = loss.who[other(winSide(loss))]; box(X, y, 960, 100); text('A legnagyobb égés', X + 24, y + 38, 22, 600, col('--muted')); text(`${l}: ${loss.home.team} ${scoreText(loss)} ${loss.away.team}`, X + 24, y + 76, 28, 700, undefined, 'left', 900); }
+  if (field) person(X, 'Az este csalódása a mezőnyben', field, mi, cards + 270, 960);
+  if (loss) { const y = below, l = loss.who[other(winSide(loss))]; box(X, y, 960, 100); text('A legnagyobb égés', X + 24, y + 38, 22, 600, col('--muted')); text(`${l}: ${loss.home.team} ${scoreText(loss)} ${loss.away.team}`, X + 24, y + 76, 28, 700, undefined, 'left', 900); }
   text('FC Napló', WD - X, H - 18, 18, 600, col('--muted'), 'right'); $('#evsave').disabled = false;
 }
 
