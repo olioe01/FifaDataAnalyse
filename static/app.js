@@ -129,7 +129,7 @@ function playerRows(ms) {
         if (e.assist) get(e.assist).assists++;
       } else if (e.side !== s) continue;
       else if (e.type === 'sub') { if (e.player) get(e.player).on = minute(e); }
-      else if (e.type === 'injury') { if (e.player) get(e.player).injury = 1; }
+      else if (e.type === 'injury') { if (e.player) get(e.player); }
       else if (e.player) get(e.player)[e.type]++;
     }
     // Az értékelési lista gól- és gólpasszszáma teljesebb, mint az események: ahol megvan, az számít.
@@ -193,7 +193,9 @@ function facts(ms) {
   const rob = top(ms.filter(m => winner(m) != null && SIDES.every(s => stat(m, s, 'Várható gól (xG)') != null)), m => { const w = sideOf(m, winner(m)); return stat(m, other(w), 'Várható gól (xG)') - stat(m, w, 'Várható gól (xG)'); });
   if (rob) { const w = sideOf(rob, winner(rob)), a = stat(rob, w, 'Várható gól (xG)'), b = stat(rob, other(w), 'Várható gól (xG)'); if (b > a) add(`Legnagyobb rablás: ${N[winner(rob)]} nyert ${fmt(a, 2)} xG-vel ${fmt(b, 2)} ellen`, title(rob), crest(rob[w].team)); }
   const et = ms.filter(extraTime).length; if (et) add(`Hosszabbítás: ${et} meccs`, `${ms.length} meccsből`);
-  const inj = games.filter(g => g.injury).length; if (inj) add(`Sérülések: ${inj}`, 'Az Events fül alapján');
+  const inj = [0, 1].map(u => ms.flatMap(m => m.events.filter(e => e.type === 'injury' && userOf(m, e.side) === u).map(e => e.player || `ismeretlen (${m[e.side].team})`)));
+  const tallied = a => [...new Set(a)].map(n => [n, a.filter(x => x === n).length]).sort((a, b) => b[1] - a[1]).map(([n, c]) => c > 1 ? `${n} (${c})` : n).join(', ');
+  if (inj[0].length + inj[1].length) add(`Sérülések: ${N[0]} ${inj[0].length}, ${N[1]} ${inj[1].length}`, [0, 1].filter(u => inj[u].length).map(u => `${N[u]}: ${tallied(inj[u])}`).join('\n'));
   return out;
 }
 
