@@ -81,6 +81,11 @@ def init():
         con.execute("CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY, images TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL)")
         con.execute("DELETE FROM drafts WHERE status='running'")  # leállításkor félbemaradt
         con.execute("INSERT OR IGNORE INTO settings VALUES('auto','1')")
+        # AUTOINCREMENT: törölt játékos azonosítóját nem kaphatja meg más
+        con.execute("CREATE TABLE IF NOT EXISTS players(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+        if not con.execute("SELECT 1 FROM players").fetchone():  # a kétfős változat két neve
+            old = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings WHERE key IN ('name1','name2')")}
+            con.executemany("INSERT INTO players VALUES(?,?)", [(0, old.get("name1", "Én")), (1, old.get("name2", "Barátom"))])
         con.execute("INSERT OR IGNORE INTO settings VALUES('lan_key',?)", (secrets.token_hex(6),))
 
 
@@ -99,12 +104,36 @@ def lan_url():
             return None
 
 
+def away_user(m):
+    """A kétfős változatban mentett meccseknél csak a hazai van meg, ott a vendég a másik ember."""
+    home = m.get("home_user")
+    return m["away_user"] if m.get("away_user") is not None else 1 - home if home in (0, 1) else None
+
+
+def check_users(con, m):
+    known = {r["id"] for r in con.execute("SELECT id FROM players")}
+    if not {m["home_user"], m["away_user"]} <= known:
+        raise Bad("Nincs ilyen játékos, frissítsd az oldalt")
+
+
+def player_name(con, value, skip=None):
+    name = text(value, 30)
+    if not name:
+        raise Bad("Add meg a nevet")
+    if any(r["name"].casefold() == name.casefold() and r["id"] != skip for r in con.execute("SELECT * FROM players")):
+        raise Bad("Ilyen nevű játékos már van")
+    return name
+
+
 def load_all():
     with closing(db()) as con:
         matches = [{**json.loads(r["data"]), "id": r["id"], "played_at": r["played_at"]}
                    for r in con.execute("SELECT * FROM matches ORDER BY played_at, id")]
         s = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings")}
-    return {"matches": matches, "auto": s.get("auto") == "1", "names": [s.get("name1", "Én"), s.get("name2", "Barátom")],
+        players = [dict(r) for r in con.execute("SELECT id, name FROM players ORDER BY id")]
+    for m in matches:
+        m["away_user"] = away_user(m)
+    return {"matches": matches, "auto": s.get("auto") == "1", "players": players,
             "teamStats": TEAM_STATS, "extraStats": list(EXTRA_STATS.values()), "playerStats": PLAYER_STATS}
 
 
@@ -182,10 +211,11 @@ def clean_match(m):
         when = datetime.fromisoformat(text(m.get("played_at"))).strftime("%Y-%m-%dT%H:%M")
     except ValueError:
         raise Bad("Hibás dátum")
-    if m.get("home_user") not in (0, 1):
-        raise Bad("Add meg, ki volt a hazai csapattal")
+    users = [m.get("home_user"), away_user(m)]
+    if any(type(u) is not int or u < 0 for u in users) or users[0] == users[1]:
+        raise Bad("Add meg, ki volt a hazai és ki a vendég csapattal")
     art = m.get("art") or {}
-    out = {"home_user": m["home_user"], "notes": text(m.get("notes"), 2000),
+    out = {"home_user": users[0], "away_user": users[1], "notes": text(m.get("notes"), 2000),
            "clock": number(m.get("clock"), "Játékidő", hi=200, integer=True),
            "art": {k: image(art.get(k)) for k in ("header", "shots")}}
     for side, label in (("home", "Hazai"), ("away", "Vendég")):
@@ -314,19 +344,22 @@ def known_names():
     return json.dumps(sorted(names)[:600], ensure_ascii=False)
 
 
-def guess_home_user(match):
-    """Ki volt a hazai: a beállított nevek, illetve a korábbi meccsek játékosnevei alapján."""
+def guess_users(match):
+    """Ki volt a hazai és a vendég: a beállított nevek, illetve a korábbi meccsek játékosnevei alapján. Amelyik nem derül ki, az None."""
     data = load_all()
-    users = {}
+    users, ids = {}, [p["id"] for p in data["players"]]
     for m in data["matches"]:
-        for side, user in (("home", m["home_user"]), ("away", 1 - m["home_user"])):
-            if m[side].get("gamer"):
+        for side, user in (("home", m["home_user"]), ("away", m["away_user"])):
+            # a "Player 1" kettőnél több embernél nem árulja el, ki az
+            if m[side].get("gamer") and (len(ids) == 2 or not re.fullmatch(r"player ?\d+", m[side]["gamer"].casefold())):
                 users[m[side]["gamer"].casefold()] = user
-    users.update({n.casefold(): i for i, n in enumerate(data["names"])})
+    users.update({p["name"].casefold(): p["id"] for p in data["players"]})
     home, away = (users.get((match[s].get("gamer") or "").strip().casefold()) for s in ("home", "away"))
-    if home is not None and home != away:
-        return home
-    return 1 - away if home is None and away is not None else None
+    if home == away:
+        return None, None
+    if len(ids) == 2:  # ha csak ketten vagytok, az egyikből következik a másik
+        home, away = (next(i for i in ids if i != b) if a is None else a for a, b in ((home, away), (away, home)))
+    return home, away
 
 
 def name_images(match, images):
@@ -455,11 +488,10 @@ def extract(images):
         why = (result or {}).get("result") or run.stderr or "ismeretlen hiba"
         raise Bad("A képfelismerés nem sikerült: " + text(why, 300))
     match = fill_scorers(name_images(result["structured_output"], images))
-    home_user = guess_home_user(match)
-    if home_user is None:
-        match["warnings"].append("Nem derült ki, ki volt a hazai: állítsd be.")
-    else:
-        match["home_user"] = home_user
+    users = guess_users(match)
+    if None in users:
+        match["warnings"].append("Nem derült ki, ki kivel játszott: állítsd be a hazai és a vendég játékost.")
+    match.update({k: u for k, u in zip(("home_user", "away_user"), users) if u is not None})
     return match
 
 
@@ -677,16 +709,30 @@ class Handler(BaseHTTPRequestHandler):
             with closing(db()) as con, con:
                 con.execute("INSERT OR REPLACE INTO settings VALUES('auto',?)", ("1" if self.body().get("on") is True else "0",))
             return self.reply(200, {"ok": True})
-        if (method, path) == ("PUT", "/api/names"):
-            names = [text(n, 30) for n in self.body().get("names") or []]
-            if len(names) != 2 or not all(names) or names[0].casefold() == names[1].casefold():
-                raise Bad("Két különböző név kell")
+        if (method, path) == ("POST", "/api/players"):
             with closing(db()) as con, con:
-                con.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)", zip(("name1", "name2"), names))
-            return self.reply(200, {"ok": True})
+                pid = con.execute("INSERT INTO players(name) VALUES(?)", (player_name(con, self.body().get("name")),)).lastrowid
+            return self.reply(201, {"id": pid})
+        hit = re.fullmatch(r"/api/players/(\d{1,15})", path)
+        if hit and method in ("PUT", "DELETE"):
+            pid = int(hit[1])
+            data = load_all()
+            if pid not in {p["id"] for p in data["players"]}:
+                return self.reply(404, {"error": "Nincs ilyen játékos"})
+            if method == "DELETE" and any(pid in (m["home_user"], m["away_user"]) for m in data["matches"]):
+                raise Bad("Akinek van mentett meccse, az nem törölhető")
+            if method == "DELETE" and len(data["players"]) <= 2:
+                raise Bad("Legalább két játékos kell")
+            with closing(db()) as con, con:
+                if method == "PUT":
+                    con.execute("UPDATE players SET name=? WHERE id=?", (player_name(con, self.body().get("name"), pid), pid))
+                else:
+                    con.execute("DELETE FROM players WHERE id=?", (pid,))
+            return self.reply(200, {"id": pid})
         if (method, path) == ("POST", "/api/matches"):
             when, m = clean_match(self.body())
             with closing(db()) as con, con:
+                check_users(con, m)
                 mid = con.execute("INSERT INTO matches(played_at,data) VALUES(?,?)",
                                   (when, json.dumps(m, ensure_ascii=False))).lastrowid
                 drop_captures(con, m["images"])
@@ -701,6 +747,7 @@ class Handler(BaseHTTPRequestHandler):
                 with con:
                     if method == "PUT":
                         when, m = clean_match(self.body())
+                        check_users(con, m)
                         con.execute("UPDATE matches SET played_at=?, data=? WHERE id=?",
                                     (when, json.dumps(m, ensure_ascii=False), mid))
                     else:

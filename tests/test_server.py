@@ -28,7 +28,7 @@ class Clean(unittest.TestCase):
         self.assertEqual((when, m["away"]["goals"], m["events"]), ("2026-12-21T20:00", 1, []))
 
     def test_rejects(self):
-        bad = [match(played_at="x"), match(home_user=2), match(home={"team": "", "goals": 1}), match(home={"team": "A", "goals": 1.5}),
+        bad = [match(played_at="x"), match(home_user=2), match(away_user=0), match(home_user=None), match(home={"team": "", "goals": 1}), match(home={"team": "A", "goals": 1.5}),
                match(events=[{"type": "goal", "side": "home", "minute": "abc"}]), match(events=[{"type": "x", "side": "home"}]),
                match(home={"team": "A", "goals": 1, "pens": 4}),
                match(home={"team": "A", "goals": 1, "players": [{"name": "X", "rating": 86}]})]
@@ -151,11 +151,36 @@ class Http(unittest.TestCase):
         status, r = self.call("POST", "/api/matches", match(home=gamer, home_user=1, images=images[1:]))
         self.assertEqual((status, self.call("GET", "/api/watch")[1]["groups"]), (201, []))
         # a játékosnévből a következő meccsnél már kiderül, ki volt a hazai
-        self.assertEqual(server.guess_home_user({"home": {"gamer": "player 1"}, "away": {"gamer": None}}), 1)
-        self.assertEqual(server.guess_home_user({"home": {"gamer": None}, "away": {"gamer": "PLAYER 1"}}), 0)
-        self.assertIsNone(server.guess_home_user({"home": {"gamer": "ki ez"}, "away": {"gamer": None}}))
+        self.assertEqual(server.guess_users({"home": {"gamer": "player 1"}, "away": {"gamer": None}}), (1, 0))
+        self.assertEqual(server.guess_users({"home": {"gamer": None}, "away": {"gamer": "PLAYER 1"}}), (0, 1))
+        self.assertEqual(server.guess_users({"home": {"gamer": "ki ez"}, "away": {"gamer": None}}), (None, None))
         self.assertEqual(self.call("DELETE", f"/api/matches/{r['id']}")[0], 200)
         self.assertFalse((server.IMAGES / images[1]).exists())
+
+    def test_players(self):
+        self.assertEqual([p["id"] for p in self.call("GET", "/api/data")[1]["players"]], [0, 1])
+        self.assertEqual(self.call("DELETE", "/api/players/1")[0], 400)                       # ketten kellenek
+        self.assertEqual(self.call("POST", "/api/players", {"name": " "})[0], 400)
+        status, r = self.call("POST", "/api/players", {"name": "Harmadik"})
+        pid = r["id"]
+        self.assertEqual((status, pid > 1), (201, True))
+        self.assertEqual(self.call("POST", "/api/players", {"name": "HARMADIK"})[0], 400)
+        self.assertEqual(self.call("PUT", f"/api/players/{pid}", {"name": "Harmadik"})[0], 200)
+        self.assertEqual(self.call("POST", "/api/matches", match(home_user=pid, away_user=999))[0], 400)
+        gamers = {"home": {"team": "A", "goals": 2, "gamer": "Player 1"}, "away": {"team": "B", "goals": 1, "gamer": "Zoli99"}}
+        mid = self.call("POST", "/api/matches", match(home_user=pid, away_user=1, **gamers))[1]["id"]
+        old = self.call("POST", "/api/matches", match())[1]["id"]                             # kétfős formátum: nincs away_user
+        users = {m["id"]: (m["home_user"], m["away_user"]) for m in self.call("GET", "/api/data")[1]["matches"]}
+        self.assertEqual((users[mid], users[old]), ((pid, 1), (0, 1)))
+        # három embernél a "Player 1" nem árul el semmit, és egy ismert névből nem következik a másik
+        self.assertEqual(server.guess_users({"home": {"gamer": "Zoli99"}, "away": {"gamer": "Player 1"}}), (1, None))
+        self.assertEqual(server.guess_users({"home": {"gamer": "zoli99"}, "away": {"gamer": "harmadik"}}), (1, pid))
+        self.assertEqual(self.call("DELETE", f"/api/players/{pid}")[0], 400)                  # van meccse
+        for m in (mid, old):
+            self.call("DELETE", f"/api/matches/{m}")
+        self.assertEqual(self.call("DELETE", f"/api/players/{pid}")[0], 200)
+        self.assertGreater(self.call("POST", "/api/players", {"name": "Negyedik"})[1]["id"], pid)
+        self.call("DELETE", f"/api/players/{pid + 1}")
 
     def test_auto_draft(self):
         real, calls = server.extract, []
