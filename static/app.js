@@ -21,7 +21,7 @@ async function api(method, url, body) {
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 4000); }
 async function load() {
-  D = await api('GET', '/api/data');
+  D = await api('GET', '/api/data'); C = {};
   D.players ??= D.names.map((name, id) => ({ id, name })); // frissítés után, amíg a régi szerver fut
   D.all = D.matches; D.all.forEach(m => { m.away_user ??= 1 - m.home_user; });
   D.players.forEach((_, i) => { if (i > 1) document.documentElement.style.setProperty('--u' + i, ['#ffb454', '#ff7ac6', '#b08cff', '#ffe45c', '#ff6b5e', '#5b8cff'][i - 2] || `hsl(${i * 137.5 % 360} 85% 68%)`); });
@@ -494,6 +494,18 @@ function why(m) {
 // A trófeák 10x10-es pixelképei. Egy betű egy pixel színe, a pont átlátszó, a / új sor.
 const PIX_COL = { w: '#f5f7f8', k: '#2b343d', a: '#9aa5ae', d: '#5d6872', g: '#07f468', G: '#0b8a45', y: '#ffd23f', o: '#ff9330', r: '#ff4b3e', R: '#a3211c', b: '#4a86ff', c: '#7df3ff', p: '#b08cff', m: '#ff7ac6', s: '#f2c095', n: '#8a5a34' };
 const PIX = {
+  donut: '..mmmmmm../.mmwmmcmm./mmmmmmmmym/mymm..mmmm/mmm....mwm/mcm....mmm/ommm..mymo/oommmmmmoo/.oooooooo./..oooooo..',
+  cockade: '..rrrrrr../.rrwwwwrr./rrwwGGwwrr/rrwGGGGwrr/rrwGGGGwrr/rrwwGGwwrr/.rrwwwwrr./..rrrrrr../..rw..wr../.rrG..Grr.',
+  jester: 'y........y/pp......gg/ppp.yy.ggg/.pppyyggg./.ppppgggg./..pppggg../..yyyyyy../..ssssss../..skssks../..ssrrss..',
+  sausage: '.......rr./......rroo/.....rrrrr/....rryrr./...rryrr../..rryrr.../.rryrr..../rryrr...../ooorr...../.rr.......',
+  shades: '........../........../kkkkkkkkkk/kbbkkkkbbk/kbwbkkbwbk/kbbbkkbbbk/kkbkkkkbkk/.kkk..kkk./........../..........',
+  sun: 'y...yy...y/.y..yy..y./...oooo.../..oyyyyo../yyoyyyyoyy/yyoyyyyoyy/..oyyyyo../...oooo.../.y..yy..y./y...yy...y',
+  firework: 'r...yy...b/.r..yy..b./..r....b../....ww..../yyy.ww.yyy/....ww..../..g....m../.g..oo..m./g...oo...m/....oo....',
+  exam: '.kkkkkkkk./.kwwwwwwk./.kwwrrwwk./.kwrrrwwk./.kwwrrwwk./.kwwrrwwk./.kwrrrrwk./.kwwwwwwk./.kaaaawwk./.kkkkkkkk.',
+  pumpkin: '....GG..../....G...../.oooooooo./oooooooooo/ookooookoo/okkkookkko/oooooooooo/okokokokok/ookokokoko/.oooooooo.',
+  fog: 'aa......../......aaaa/..kkkk..../.kyyyyk.yy/kyywwyyk../kyywwyykyy/.kyyyyk.../..kkkk..yy/aaaa....../.....aaaaa',
+  bejgli: '..nnnnnn../.nooooonn./nokkkkkoon/noknnnnkon/noknkknkon/noknkonkon/noknnnnkon/nookkkkoon/.nooooonn./..nnnnnn..',
+  cup: '.yyyyyyyy./yyywyyyyyy/y.ywyyyy.y/y.ywyyyy.y/.yyyyyyyy./...yyyy.../....yy..../....oo..../...nnnn.../..nnnnnn..',
   drop: '....rr..../....rr..../...rrrr.../...rrrr.../..rrrrrr../..rwrrrr../.rwrrrrrr./.rwrrrrrr./..rrrrrr../...rrrr...',
   fire: '....r...../....rr..../..r.rrr.../..rrrorr../.rrroorrr./.rrooyorr./.rroyyorr./.rroyyyor./..royyor../...rrrr...',
   rocket: '....ww..../...wwww.../...wccw.../...wccw.../...wwww.../..rwwwwr../.rrwwwwrr./.r..oo..r./....oy..../....y.....',
@@ -605,10 +617,9 @@ const TROPHY_PIX = { 'Első vér': 'drop', 'Sorozatgyilkos': 'fire', 'Megállít
   'Edzőváltás': 'suit', 'Kontroller a falon': 'pad', 'Biztos lemerült': 'battery', 'Már ünnepeltem': 'party', 'A script volt': 'code', 'Góliát': 'giant', 'Hősi halál': 'grave', 'Kapu? Milyen kapu?': 'goal', 'Átjáróház': 'door', 'Drága díszlet': 'vase', 'Rossz kapu': 'oops', 'Partjelző barátja': 'offside',
   'Ezer gól': 'thousand', 'Családi vállalkozás': 'house', 'Trónfosztó': 'throne', 'Bunker': 'bunker', 'Kalaposmester': 'hats', 'Klublegenda': 'statue', 'Az egész liga': 'lion', 'Mindenkit megvertem': 'list', 'Világutazó': 'plane', 'Nagymester': 'chess', 'Legyőzhetetlen': 'diamond', 'Tökéletes este': 'sunrise', 'Áthatolhatatlan': 'safe', 'Történelmi': 'columns', 'Nem evilági': 'ufo', 'Halottaiból': 'zombie', 'Lehetetlen küldetés': 'mountain', 'Nyolc ember': 'twocards', 'Six seven': 'sixseven', 'Egy golyó': 'bullet', 'Sebészi pontosság': 'scalpel', 'Csillagos tizenegy': 'stars', 'Őrült kapus': 'crazy', 'Platina': 'platinum' };
 function pixel(name, on) { // on: valaki már megszerezte; különben szürke
-  const rows = (PIX[TROPHY_PIX[name]] || PIX.star).split('/'); let s = '';
-  rows.forEach((r, y) => { for (const m of r.matchAll(/([a-zA-Z])\1*/g)) s += `<rect x="${m.index}" y="${y}" width="${m[0].length}" height="1" fill="${PIX_COL[m[1]]}"/>`; });
-  return `<svg class="pix${on ? '' : ' off'}" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true">${s}</svg>`;
+  return `<svg class="pix${on ? '' : ' off'}" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true">${pixRects(TROPHY_PIX[name] || name)}</svg>`;
 }
+const pixRects = pic => (PIX[pic] || PIX.star).split('/').map((r, y) => [...r.matchAll(/([a-zA-Z])\1*/g)].map(m => `<rect x="${m.index}" y="${y}" width="${m[0].length}" height="1" fill="${PIX_COL[m[1]]}"/>`).join('')).join('');
 // Emberenként az összes meccséből, bárki ellen játszotta. Az u itt az eredeti azonosító, a meccsek a D.all-ból jönnek.
 function trophies(u) {
   const all = D.all.filter(m => m.home_user === u || m.away_user === u);
@@ -755,6 +766,459 @@ async function drawEvening(ms) {
   text('FC Napló', WD - X, H - 18, 18, 600, col('--muted'), 'right'); $('#evsave').disabled = false;
 }
 
+/* ---------- a hónap öve ---------- */
+// Minden hónapnak saját öve van: név, pixelkép, szíj színe, lemez színe, mottó.
+const BELTS = [
+  ['Fagyos Kontroller', 'ice', '#17415f', '#cfeeff', 'Januárban nemcsak a csatárok fagynak le.'],
+  ['Szalagos Fánk', 'donut', '#7a2f55', '#ffc9e2', 'Farsangi öv. Aki elveszti, annak marad a lyuk.'],
+  ['Márciusi Ifjú', 'cockade', '#1e4d2f', '#ffffff', 'Itt az idő, most vagy soha.'],
+  ['Bolondok Öve', 'jester', '#4b2f86', '#ffe27a', 'Április végéig nevet, akin rajta marad.'],
+  ['Virslikirály', 'sausage', '#7c2a1c', '#ffd9a0', 'Mustárral adjuk át, kenyér nélkül.'],
+  ['Vakáció Ura', 'shades', '#0d6275', '#ffe98a', 'Bizonyítvány helyett.'],
+  ['Hőguta', 'sun', '#9a3412', '#bfe6ff', 'Július, 38 fok, zárt ablak, két kontroller.'],
+  ['Tűzijáték', 'firework', '#1b2560', '#ffd3a1', 'Augusztus 20-a után is durran.'],
+  ['Pótvizsga', 'exam', '#5b4636', '#f4ecd8', 'Szeptemberben mindenki kap még egy esélyt.'],
+  ['Tökfej', 'pumpkin', '#3a2147', '#ffb066', 'Október legijesztőbb derékszíja.'],
+  ['Ködlámpa', 'fog', '#38434d', '#ffe9a8', 'Novemberben úgysem lát senki semmit.'],
+  ['Arany Bejgli', 'bejgli', '#14532d', '#ffd98a', 'Diós vagy mákos, de csak egy derékra fér fel.'],
+];
+const MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
+const DAY = 864e5, BELT_IDLE = 14; // ennyi nap kihagyás után elvész az öv, ha közben a többiek játszanak
+const seasonAt = t => { const d = new Date(t - 5 * 36e5); return d.getFullYear() * 12 + d.getMonth(); }; // hajnal 5-ig még az előző nap számít
+const seasonEnd = s => +new Date(Math.floor(s / 12), s % 12 + 1, 1, 5), seasonName = s => `${Math.floor(s / 12)}. ${MONTHS[s % 12]}`;
+const time = m => +new Date(m.played_at);
+let C = {}; // betöltésenként egyszer számolt dolgok
+const once = (k, f) => C[k] ??= f();
+const who = id => { const i = D.players.findIndex(p => p.id === id); return `<i class="dot" style="background:var(--u${i})"></i>${esc(nameOf(id))}`; };
+function belts() { // havonta egy szezon: uralkodások, és meccsenként az, hogy mi történt az övvel
+  return once('belts', () => {
+    const seasons = [], at = new Map;
+    for (const m of D.all) {
+      const s = seasonAt(time(m)), t = time(m), two = [m.home_user, m.away_user], w = winner(m);
+      let b = seasons.at(-1); if (b?.s !== s) seasons.push(b = { s, reigns: [], n: 0, last: new Map });
+      let r = b.reigns.at(-1), lost = false; b.n++;
+      if (r && !two.includes(r.u) && t - b.last.get(r.u) > BELT_IDLE * DAY) { r.to = m; r.idle = lost = true; r = null; } else if (r?.to) r = null;
+      const take = (type, from) => { b.reigns.push({ u: w, from: m, def: 0, to: null }); at.set(m.id, { s, type, u: w, from }); };
+      if (!r) { if (w != null) take(lost ? 'vacant' : 'first'); }
+      else if (two.includes(r.u)) { if (w == null || w === r.u) { r.def++; at.set(m.id, { s, type: 'kept', u: r.u, def: r.def }); } else { r.to = m; take('change', r.u); } }
+      two.forEach(u => b.last.set(u, t));
+    }
+    const now = seasonAt(Date.now());
+    for (const b of seasons) { const r = b.reigns.at(-1); b.over = b.s < now; b.holder = r && !r.idle ? r.u : null; b.champ = b.over ? b.holder : null; for (const x of b.reigns) x.days = ((x.to ? time(x.to) : Math.min(Date.now(), seasonEnd(b.s))) - time(x.from)) / DAY; }
+    return { seasons, at };
+  });
+}
+function beltArt(i, on = true) { // on: van már gazdája
+  const [name, pic, strap, plate] = BELTS[i], id = `bp${i}${on ? '' : 'x'}`;
+  return `<svg class="belt${on ? '' : ' off'}" viewBox="0 0 320 120" role="img" aria-label="${esc(name)}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3bf"/><stop offset=".45" stop-color="#e0a92e"/><stop offset="1" stop-color="#8a5a10"/></linearGradient></defs>
+  <path d="M0 38 Q160 22 320 38 V86 Q160 102 0 86Z" fill="${strap}"/><path d="M4 45 Q160 29 316 45 M4 79 Q160 95 316 79" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.5" stroke-dasharray="5 4"/>
+  ${[52, 268].map(x => `<rect x="${x - 23}" y="36" width="46" height="50" rx="9" fill="url(#${id})"/><rect x="${x - 17}" y="42" width="34" height="38" rx="6" fill="${strap}"/><path d="M${x} 48l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1z" fill="url(#${id})"/>`).join('')}
+  <ellipse cx="160" cy="61" rx="72" ry="57" fill="url(#${id})"/><ellipse cx="160" cy="61" rx="63" ry="48" fill="${strap}"/><ellipse cx="160" cy="61" rx="58" ry="43" fill="${plate}"/><svg x="129" y="30" width="62" height="62" viewBox="0 0 10 10" shape-rendering="crispEdges">${pixRects(pic)}</svg></svg>`;
+}
+const days = n => n < 1 / 24 ? `${Math.max(1, Math.round(n * 1440))} perc` : n < 1 ? `${Math.round(n * 24)} óra` : `${Math.round(n)} nap`;
+function beltStrip() { // kis sáv az áttekintésen
+  const b = belts().seasons.at(-1); if (!b || b.over || b.holder == null) return '';
+  const r = b.reigns.at(-1), left = Math.ceil((seasonEnd(b.s) - Date.now()) / DAY);
+  return `<a class="card beltstrip" href="#ov">${beltArt(b.s % 12)}<div><small>A hónap öve: ${esc(BELTS[b.s % 12][0])}</small><b>${who(r.u)}</b><small>${r.def ? `${r.def} sikeres védés` : 'Még nem kellett megvédenie'}, ${left <= 1 ? 'ma dől el, kié marad' : `még ${left} nap a hónap végéig`}</small></div></a>`;
+}
+function beltPage(id) {
+  const B = belts().seasons, now = seasonAt(Date.now()), cur = B.find(b => b.s === +id) || B.find(b => b.s === now) || { s: now, reigns: [], n: 0, holder: null };
+  const i = cur.s % 12, y = Math.floor(cur.s / 12), r = cur.holder != null ? cur.reigns.at(-1) : null, left = Math.ceil((seasonEnd(cur.s) - Date.now()) / DAY), live = cur.s === now;
+  const title = m => `<a href="#meccs/${m.id}">${esc(m.home.team)} ${scoreText(m)} ${esc(m.away.team)}</a>`;
+  const years = [...new Set([...B.map(b => Math.floor(b.s / 12)), Math.floor(now / 12)])].sort();
+  const all = B.flatMap(b => b.reigns), rec = D.players.map(p => { const x = all.filter(q => q.u === p.id); return { p, won: B.filter(b => b.champ === p.id).length, took: x.length, def: x.reduce((n, q) => n + q.def, 0), best: Math.max(0, ...x.map(q => q.def)), days: Math.max(0, ...x.map(q => q.days)) }; }).filter(x => x.took).sort((a, b) => b.won - a.won || b.def - a.def);
+  return `<h1>Az öv</h1><section class="card belthero"><div class="beltbig">${beltArt(i, r || live)}</div><div><small>${seasonName(cur.s)}</small><h2>${esc(BELTS[i][0])}</h2><p class="muted">${esc(BELTS[i][4])}</p>
+  ${r ? `<div class="big">${who(r.u)}</div><p>${live ? `${cap(days(r.days))} óta nála van, ${r.def ? `${r.def} alkalommal védte meg` : 'még nem kellett megvédenie'}. ${left <= 1 ? 'Ma este dől el, kié marad.' : `Még ${left} nap a hónap végéig.`}` : `A hónap bajnoka. ${r.def ? `A végén ${r.def} sikeres védéssel tartotta meg.` : 'Az utolsó pillanatban szerezte meg.'}`}</p>` : `<p>${live ? 'Gazdátlan. A hónap következő győztese viszi el.' : 'Ebben a hónapban nem lett gazdája.'}</p>`}</div></section>
+  ${cur.reigns.length ? `<section class="card"><h2>Kinél járt ebben a hónapban?</h2><div class="scroll"><table><tr><th>Kinél</th><th>Itt szerezte meg</th><th class="n">Védés</th><th class="n">Meddig</th></tr>${[...cur.reigns].reverse().map(x => `<tr><td>${who(x.u)}</td><td>${title(x.from)} <small>${esc(date(x.from.played_at))}</small></td><td class="n">${x.def}</td><td class="n">${x === r && live ? 'most is nála' : x.idle ? 'kihagyás miatt elvesztette' : days(x.days)}</td></tr>`).join('')}</table></div></section>` : ''}
+  <section class="card"><div class="row between" style="margin-bottom:14px"><h2 style="margin:0">Bajnokok, ${y}</h2><div class="row">${years.map(v => { const to = B.findLast(b => Math.floor(b.s / 12) === v)?.s ?? now; return `<a class="btn" ${v === y ? 'aria-current="true"' : ''} href="#ov/${to}">${v}</a>`; }).join('')}</div></div>
+  <div class="beltwall">${BELTS.map((b, k) => { const s = y * 12 + k, x = B.find(q => q.s === s), in_ = `${beltArt(k, x?.holder != null)}<small>${MONTHS[k]}</small><b>${esc(b[0])}</b><span>${x?.champ != null ? who(x.champ) : x?.holder != null ? `most ${who(x.holder)}` : `<span class="muted">${s < (B[0]?.s ?? now) ? 'még nem volt napló' : s < now ? 'nem volt gazdája' : s === now ? 'gazdátlan' : 'később'}</span>`}</span>`; return x ? `<a href="#ov/${s}" ${s === cur.s ? 'aria-current="true"' : ''}>${in_}</a>` : `<div>${in_}</div>`; }).join('')}</div></section>
+  ${rec.length ? `<section class="card"><h2>Örök rekordok</h2><div class="scroll"><table><tr><th>Játékos</th><th class="n">Megnyert öv</th><th class="n">Hányszor szerezte meg</th><th class="n">Összes védés</th><th class="n">Legtöbb védés egyhuzamban</th><th class="n">Leghosszabb uralkodás</th></tr>${rec.map(x => `<tr><td>${who(x.p.id)}</td><td class="n score">${x.won}</td><td class="n">${x.took}</td><td class="n">${x.def}</td><td class="n">${x.best}</td><td class="n">${days(x.days)}</td></tr>`).join('')}</table></div></section>` : ''}
+  <section class="card"><h2>Szabályok</h2><ul class="why"><li>Minden hónap elején gazdátlan az öv, az első győztes viszi el.</li><li>Aki legyőzi a birtokosát, azé lesz. Döntetlennél marad, tizenegyespárbajnál a győztes viszi.</li><li>Akinél a hónap végén van, az a hónap bajnoka. Az éjszakába nyúló este hajnali 5-ig még az előző naphoz számít.</li><li>Ha a birtokosa több mint ${BELT_IDLE} napig nem játszik, a többiek következő győztese kapja meg.</li></ul></section>`;
+}
+
+/* ---------- mentés utáni ünneplés ---------- */
+let sound = true;
+try { sound = localStorage.getItem('fc-sound') !== '0'; } catch { /* privát ablakban nincs tároló */ }
+function jingle(n) { // régi játékgépes dallam, trófeánként egy hanggal hosszabb
+  if (!sound) return;
+  try {
+    const a = jingle.a ??= new AudioContext, t0 = a.currentTime + .05; a.resume();
+    [523, 659, 784, 1047, 1319, 1568].slice(0, Math.min(6, 3 + n)).forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(), t = t0 + i * .1; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(.05, t); g.gain.exponentialRampToValueAtTime(.0008, t + .28); o.connect(g).connect(a.destination); o.start(t); o.stop(t + .3); });
+  } catch { /* hang nélkül is megy */ }
+}
+function celebrate(id) {
+  const m = D.all.find(x => x.id === id); if (!m) return;
+  const out = [], b = belts().at.get(id), cup = cupMatches().get(id);
+  if (cup?.final && cup.state.champ != null) out.push([pixel('cup', true), `${nameOf(cup.state.champ)} nyerte: ${cup.cup.name}`, 'Kupagyőzelem', 'big']);
+  if (b && b.type !== 'kept') out.push([beltArt(b.s % 12), b.type === 'change' ? `${nameOf(b.u)} elvette az övet` : `${nameOf(b.u)} derekán az öv`, BELTS[b.s % 12][0], 'big']);
+  for (const u of [m.home_user, m.away_user]) for (const t of trophies(u)) if (t.when?.id === id) out.push([pixel(t.name, true), t.name, `${nameOf(u)}: ${t.desc}`, t.cat === 'Szégyenfal' ? 'shame' : t.cat === 'Legendás' ? 'legend' : '']);
+  if (!out.length) return;
+  const n = out.filter(x => x[3] !== 'big').length, d = document.createElement('dialog'); d.className = 'party'; d.setAttribute('aria-label', 'Amit ezzel a meccsel szereztetek');
+  d.innerHTML = `<h2>${n ? n === 1 ? 'Új trófea!' : `${n} új trófea!` : 'Ez most ünnep!'}</h2><ul>${out.map(([pic, t, s, c], i) => `<li class="${c}" style="--i:${Math.min(i, 12)}">${pic}<div><b>${esc(t)}</b><small>${esc(s)}</small></div></li>`).join('')}</ul><form method="dialog" class="row between"><button type="button" data-sound>${sound ? 'Hang ki' : 'Hang be'}</button><button class="primary">Tovább</button></form>`;
+  d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); jingle(out.length);
+}
+
+/* ---------- kupa ---------- */
+// A szerver csak a sorsolást őrzi. A meccsek párosítás szerint, a kezdés után lejátszottak közül kerülnek a helyükre.
+const CUP_FORMATS = { series: 'Párharc', final: 'Körmérkőzés és döntő', league: 'Körmérkőzés', ko: 'Egyenes kiesés' };
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function roundRobin(ids) { // kör-módszer: fordulónként mindenki legfeljebb egyszer
+  const p = ids.length % 2 ? [...ids, null] : [...ids], out = [];
+  for (let r = 0; r < p.length - 1; r++) { out.push([...Array(p.length / 2)].map((_, i) => [p[i], p[p.length - 1 - i]]).filter(x => !x.includes(null)).map(x => r % 2 ? x.reverse() : x)); p.splice(1, 0, p.pop()); }
+  return out;
+}
+function cupState(c) {
+  const ms = D.all.filter(m => m.played_at >= c.start && !c.skip.includes(m.id)), used = new Set, where = new Map;
+  // a két ember első, még fel nem használt meccse; kieséses szakaszban a döntetlen nem dönt, azt újra kell játszani
+  const game = (a, b, label, { after = -1, decide = false, teams } = {}) => {
+    const g = { a, b, label, teams: teams || [a, b].map(p => c.format === 'series' ? '' : c.teams[c.players.indexOf(p)] || ''), m: null, i: -1 }; if (a == null || b == null) return g;
+    g.i = ms.findIndex((m, i) => i > after && !used.has(i) && [m.home_user, m.away_user].includes(a) && [m.home_user, m.away_user].includes(b) && (!decide || winner(m) != null));
+    if (g.i >= 0) { used.add(g.i); g.m = ms[g.i]; g.w = winner(g.m); where.set(g.m.id, label); }
+    return g;
+  };
+  const S = { rounds: [], table: null, champ: null, second: null, where, final: null }, last = l => Math.max(-1, ...l.map(g => g.i)), end = g => { if (g.m && g.w != null) { S.champ = g.w; S.second = g.w === g.a ? g.b : g.a; S.final = g.m.id; } };
+  if (c.format === 'series') {
+    const [a, b] = c.players, need = (c.best + 1) / 2, games = []; S.score = [0, 0];
+    for (let k = 0; k < c.best && Math.max(...S.score) < need; k++) { const g = game(a, b, `${k + 1}. meccs`, { decide: true, teams: c.teams[k] || ['', ''], after: last(games) }); games.push(g); if (g.m) S.score[g.w === a ? 0 : 1]++; }
+    S.rounds.push({ title: `${need} győzelemig`, games }); if (Math.max(...S.score) >= need) end(games.at(-1));
+  } else if (c.format === 'ko') {
+    let size = 1; while (size < c.players.length) size *= 2;
+    const byes = size - c.players.length, slots = c.players.slice(0, byes).map(p => [p, null]); for (let i = byes; i < c.players.length; i += 2) slots.push([c.players[i], c.players[i + 1]]);
+    // az erőnyerők szétosztva, hogy ne egymás ellen kezdjenek
+    const free = slots.filter(s => s[1] == null), play = slots.filter(s => s[1] != null), order = []; while (free.length || play.length) { if (free.length) order.push(free.shift()); if (play.length) order.push(play.shift()); }
+    const name = n => n === 1 ? 'Döntő' : n === 2 ? 'Elődöntő' : 'Negyeddöntő';
+    let now = order.map(([a, b]) => b == null ? { a, b: null, bye: true, w: a, i: -1 } : game(a, b, name(size / 2), { decide: true })); S.rounds.push({ title: name(now.length), games: now });
+    while (now.length > 1) { const next = []; for (let i = 0; i < now.length; i += 2) next.push(game(now[i].w ?? null, now[i + 1].w ?? null, name(now.length / 2), { decide: true, after: last([now[i], now[i + 1]]) })); now = next; S.rounds.push({ title: name(now.length), games: now }); }
+    end(now[0]);
+  } else {
+    const rr = roundRobin(c.players), legs = c.legs === 2 ? [...rr, ...rr.map(r => r.map(([a, b]) => [b, a]))] : rr, t = new Map(c.players.map(p => [p, { p, n: 0, w: 0, d: 0, l: 0, f: 0, a: 0, pts: 0 }]));
+    legs.forEach((r, i) => S.rounds.push({ title: `${i + 1}. forduló`, games: r.map(([a, b]) => game(a, b, `${i + 1}. forduló`)) }));
+    const games = S.rounds.flatMap(r => r.games), full = games.every(g => g.m);
+    for (const g of games) if (g.m) for (const s of SIDES) { const x = t.get(userOf(g.m, s)); x.n++; x.f += g.m[s].goals; x.a += g.m[other(s)].goals; if (g.w == null) { x.d++; x.pts++; } else if (g.w === x.p) { x.w++; x.pts += 3; } else x.l++; }
+    const direct = (x, y) => games.reduce((n, g) => n + (g.m && [x.p, y.p].every(p => [g.a, g.b].includes(p)) ? g.w === x.p ? 1 : g.w === y.p ? -1 : 0 : 0), 0);
+    S.table = [...t.values()].sort((x, y) => y.pts - x.pts || y.f - y.a - x.f + x.a || y.f - x.f || direct(y, x) || c.players.indexOf(x.p) - c.players.indexOf(y.p));
+    if (c.format === 'final') { const g = game(full ? S.table[0].p : null, full ? S.table[1].p : null, 'Döntő', { decide: true, after: last(games) }); S.rounds.push({ title: 'Döntő', games: [g] }); end(g); }
+    else if (full) { S.champ = S.table[0].p; S.second = S.table[1].p; S.final = ms[last(games)].id; }
+  }
+  return S;
+}
+const cups = () => once('cups', () => (D.cups || []).map(c => ({ c, S: cupState(c) })));
+const cupMatches = () => once('cupMatches', () => { const out = new Map; for (const { c, S } of cups()) for (const [id, label] of S.where) out.set(id, { cup: c, state: S, label, final: S.final === id }); return out; });
+
+const cupForm = { who: null, format: '', best: 3, legs: 1, teams: 'draw', name: '' };
+function drawCupTeams(format, n, best) { // egyforma erejű csapatok; üres, ha nincs elég ismert
+  const list = [...teamOvrs().values()].sort((a, b) => b.ovr - a.ovr), near = (k, room, from = list) => { const w = Math.min(from.length, k + room), i = Math.floor(Math.random() * (from.length - w + 1)); return shuffle(from.slice(i, i + w)).slice(0, k); };
+  if (format !== 'series') return list.length < n ? [] : near(n, 3).map(t => t.name);
+  if (list.length < 2) return [];
+  let left = [...list]; return [...Array(best)].map(() => { if (left.length < 2) left = [...list]; const p = near(2, 2, left); left = left.filter(t => !p.includes(t)); return p.map(t => t.name); });
+}
+function cupNew() {
+  const F = cupForm; if (!F.who) { const u = lastUsers(); F.who = [u.home_user, u.away_user]; }
+  F.who = F.who.filter(id => D.players.some(p => p.id === id));
+  const n = F.who.length, can = n === 2 ? ['series'] : ['final', 'league', 'ko']; if (!can.includes(F.format)) F.format = can[0];
+  const matches = F.format === 'series' ? `${(F.best + 1) / 2}–${F.best} meccs` : F.format === 'ko' ? `${n - 1} meccs` : `${n * (n - 1) / 2 * F.legs + (F.format === 'final')} meccs`;
+  return `<section class="card"><h2>Új kupa</h2><div class="row picks" role="group" aria-label="Kik játszanak?"><span class="muted">Kik játszanak?</span>${D.players.map(p => `<button type="button" data-cupwho="${p.id}" aria-pressed="${F.who.includes(p.id)}">${who(p.id)}</button>`).join('')}<a class="btn" href="#beallitasok">Játékos hozzáadása</a></div>
+  ${n < 2 || n > 8 ? '<p class="muted">Kettőtől nyolc emberig lehet kupát játszani.</p>' : `<div class="row filters" style="margin-top:14px;align-items:end"><label class="f">Név<input data-cup="name" maxlength="40" value="${esc(F.name)}" placeholder="${esc(cupName())}"></label>
+  <label class="f">Lebonyolítás<select data-cup="format">${opts(can.map(k => [k, CUP_FORMATS[k]]), F.format)}</select></label>
+  ${F.format === 'series' ? `<label class="f">Hossz<select data-cup="best">${opts([[3, '2 győzelemig'], [5, '3 győzelemig'], [7, '4 győzelemig']], F.best)}</select></label>` : F.format === 'ko' ? '' : `<label class="f">Körök<select data-cup="legs">${opts([[1, 'Mindenki mindenkivel egyszer'], [2, 'Oda-vissza']], F.legs)}</select></label>`}
+  <label class="f">Csapatok<select data-cup="teams">${opts([['draw', 'Sorsolt, hasonló erejű'], ['free', 'Mindenki választ']], F.teams)}</select></label><button class="primary" id="cupgo">Sorsolás és indulás</button></div><p class="muted small" style="margin-bottom:0">${matches}. Amit az indulás után egymás ellen játszotok és elmentetek, az magától a helyére kerül.</p>`}</section>`;
+}
+const cupName = () => `${(D.cups || []).length + 1}. Kanapé Kupa`;
+function cupView({ c, S }) {
+  const played = S.where.size, team = (g, i) => g.teams?.[i] ? `<small>${esc(g.teams[i])}</small>` : '';
+  let k = 0;
+  const gameBox = g => {
+    if (g.bye) return `<div class="cg"><div class="won">${who(g.a)}</div><div class="muted small">Erőnyerő</div></div>`;
+    const row = (p, i) => { const s = g.m && (g.m.home_user === p ? 'home' : 'away'); return `<div class="${g.m && g.w === p ? 'won' : g.m && g.w != null ? 'lost' : ''}">${p == null ? '<span class="muted">Még nem dőlt el</span>' : `<span class="nm">${who(p)}${team(g, i)}</span>`}<b>${s ? g.m[s].goals + (g.m[s].pens != null ? ` <small>(${g.m[s].pens})</small>` : '') : ''}</b></div>`; };
+    const me = k++;
+    return `<div class="cg${g.a != null && g.b != null && !g.m && S.champ == null ? ' next' : ''}">${row(g.a, 0)}${row(g.b, 1)}${g.m ? `<div class="cgfoot"><a href="#meccs/${g.m.id}">Meccs</a><a href="#ujsag/${g.m.id}">Cikk</a><button type="button" data-cupskip="${g.m.id}" data-cupid="${c.id}" title="Ez a meccs nem a kupához tartozott">Nem ide való</button></div>` : g.a != null && g.b != null ? `<div class="cgfoot"><button type="button" data-cupplay="${me}" data-cupid="${c.id}">Meccs felvétele</button></div>` : ''}</div>`;
+  };
+  return `<section class="card"><div class="row between"><div><small>${esc(date(c.start))}, ${CUP_FORMATS[c.format].toLowerCase()}</small><h2 style="margin:0;font-size:22px">${esc(c.name)}</h2></div><div class="row">${played ? '' : `<button type="button" data-cupredraw="${c.id}">Újrasorsolás</button>`}<button type="button" class="danger" data-cupdel="${c.id}">Törlés</button></div></div>
+  ${S.champ != null ? `<div class="cupwin">${pixel('cup', true)}<div><small>Kupagyőztes</small><div class="big">${who(S.champ)}</div><small>A döntőben alulmaradt: ${esc(nameOf(S.second))}</small></div></div>`.replace('A döntőben alulmaradt', c.format === 'league' ? 'Második' : c.format === 'series' ? 'Alulmaradt' : 'A döntőben alulmaradt') : ''}
+  ${S.score ? `<div class="scoreline" style="margin:16px 0"><div>${who(c.players[0])}</div><div class="big">${S.score[0]} : ${S.score[1]}</div><div>${who(c.players[1])}</div></div>` : ''}
+  <div class="bracket${c.format === 'ko' ? ' ko' : ''}">${S.rounds.map(r => `<div class="round"><h3>${esc(r.title)}</h3>${r.games.map(gameBox).join('')}</div>`).join('')}</div>
+  ${S.table ? `<h3>Tabella</h3><div class="scroll"><table><tr><th class="n">#</th><th>Játékos</th><th class="n">M</th><th class="n">Gy</th><th class="n">D</th><th class="n">V</th><th class="n">Gólok</th><th class="n">Pont</th></tr>${S.table.map((x, i) => `<tr><td class="n muted">${i + 1}</td><td><span class="nm">${who(x.p)}${c.teams.length ? `<small>${esc(c.teams[c.players.indexOf(x.p)])}</small>` : ''}</span></td><td class="n">${x.n}</td><td class="n">${x.w}</td><td class="n">${x.d}</td><td class="n">${x.l}</td><td class="n">${x.f}–${x.a}</td><td class="n score">${x.pts}</td></tr>`).join('')}</table></div>` : ''}
+  <p class="muted small" style="margin-bottom:0">${c.format === 'league' ? 'Pontegyenlőségnél a gólkülönbség, a lőtt gólok, majd az egymás elleni eredmény dönt.' : (c.format === 'final' ? 'A körmérkőzésen a döntetlen egy pontot ér, a döntőben' : 'A döntetlen nem számít, azt') + ' újra kell játszani. Ha a játékban tizenegyesek döntenek, azt írjátok be a meccshez.'}</p></section>`;
+}
+function cupPage(id) {
+  if (!D.cups) return '<h1>Kupa</h1><section class="card"><p style="margin:0">A kupához újra kell indítani a programot: Beállítások, FC Napló leállítása, aztán az asztali ikon.</p></section>';
+  const all = cups(), open = all.findLast(x => x.S.champ == null), show = all.find(x => x.c.id === +id) || open || all.at(-1); // a legutóbbi győztes a következő kupáig kint marad
+  const rec = D.players.map(p => { const mine = all.filter(x => x.c.players.includes(p.id)); return { p, n: mine.length, w: mine.filter(x => x.S.champ === p.id).length, s: mine.filter(x => x.S.second === p.id).length }; }).filter(x => x.n).sort((a, b) => b.w - a.w || b.s - a.s || a.n - b.n);
+  return `<h1>Kupa</h1>${show ? cupView(show) : ''}${open ? '' : cupNew()}
+  ${rec.length ? `<div class="grid2"><section class="card"><h2>Örökranglista</h2><div class="scroll"><table><tr><th>Játékos</th><th class="n">Kupa</th><th class="n">Második hely</th><th class="n">Indulás</th></tr>${rec.map(x => `<tr><td>${who(x.p.id)}</td><td class="n score">${x.w}</td><td class="n">${x.s}</td><td class="n">${x.n}</td></tr>`).join('')}</table></div></section>
+  <section class="card"><h2>Eddigi kupák</h2><div class="scroll"><table>${[...all].reverse().map(x => `<tr class="click" data-go="#kupa/${x.c.id}"><td><a href="#kupa/${x.c.id}">${esc(x.c.name)}</a></td><td>${x.S.champ != null ? who(x.S.champ) : '<span class="muted">folyamatban</span>'}</td><td class="n muted">${esc(date(x.c.start))}</td></tr>`).join('')}</table></div></section></div>` : ''}`;
+}
+async function cupSave(c, id) { const r = await api(id ? 'PUT' : 'POST', '/api/cups' + (id ? '/' + id : ''), c); await load(); render(); return r; }
+async function cupClick(t, d) { // igaz, ha a gomb a kupáé volt
+  if (d.cupwho) { const id = +d.cupwho, w = cupForm.who; cupForm.who = w.includes(id) ? w.filter(x => x !== id) : [...w, id]; const y = scrollY; render(); scrollTo(0, y); $(`[data-cupwho="${id}"]`)?.focus(); return true; }
+  const c = D.cups?.find(x => x.id === +(d.cupid || d.cupredraw || d.cupdel));
+  if (t.id === 'cupgo') {
+    const F = cupForm, players = shuffle(F.who), teams = F.teams === 'draw' ? drawCupTeams(F.format, players.length, F.best) : [];
+    t.disabled = true; try { await cupSave({ name: F.name.trim() || cupName(), format: F.format, start: localNow(), players, best: F.best, legs: F.legs, teams, skip: [] }); F.name = ''; toast(F.teams === 'draw' && !teams.length ? 'Kész. Nincs elég ismert csapat a sorsoláshoz, ezért mindenki választ.' : 'Kész a sorsolás.'); } catch (x) { toast(x.message); t.disabled = false; }
+  } else if (!c) return false;
+  else if (d.cupredraw) { const players = shuffle(c.players); try { await cupSave({ ...c, players, start: localNow(), teams: c.teams.length ? drawCupTeams(c.format, players.length, c.best) : [] }, c.id); toast('Új sorsolás.'); } catch (x) { toast(x.message); } }
+  else if (d.cupdel) { if (confirm(`Törlöd a kupát (${c.name})? A meccsek megmaradnak.`)) try { await api('DELETE', '/api/cups/' + c.id); await load(); location.hash === '#kupa' ? render() : location.hash = '#kupa'; toast('Kupa törölve.'); } catch (x) { toast(x.message); } }
+  else if (d.cupskip) { if (confirm('Kiveszed ezt a meccset a kupából? A naplóban megmarad.')) try { await cupSave({ ...c, skip: [...c.skip, +d.cupskip] }, c.id); } catch (x) { toast(x.message); } }
+  else if (d.cupplay) {
+    if (dirty && !confirm('Van egy be nem mentett meccsed. Elveted, és újat kezdesz?')) return true;
+    const g = cupState(c).rounds.flatMap(r => r.games).filter(g => !g.bye)[+d.cupplay]; draft = blank(); dirty = false;
+    draft.home_user = g.a; draft.away_user = g.b; draft.home.team = g.teams[0]; draft.away.team = g.teams[1]; location.hash = '#uj';
+  } else return false;
+  return true;
+}
+
+/* ---------- újság ---------- */
+// A cikkek a mentett adatokból készülnek, sablonmondatokból, internet és Claude nélkül. Amit nem tudunk a meccsről, azt nem állítjuk.
+const PAPER = 'Nemzeti Kanapé';
+// Magyar ragok nevekhez: a mély vagy magas alak az utolsó magánhangzókból
+const vowels = n => n.toLowerCase().match(/[aáeéiíoóöőuúüű]/g) || ['e'];
+function harmony(n) { const v = vowels(n), l = v.at(-1); return /[aáoóuú]/.test(l) ? 0 : /[öőüű]/.test(l) ? 2 : /[ií]/.test(l) && v.some(x => /[aáoóuú]/.test(x)) ? 0 : 1; }
+const endsVowel = n => /[aáeéiíoóöőuúüű]$/i.test(n), stem = n => n.replace(/a$/, 'á').replace(/e$/, 'é') + (/\p{L}$/u.test(n) ? '' : '-');
+const rag = (n, back, front, round = front) => stem(n) + [back, front, round][harmony(n)];
+const nak = n => rag(n, 'nak', 'nek'), nal = n => rag(n, 'nál', 'nél'), tol = n => rag(n, 'tól', 'től');
+const on = n => endsVowel(n) ? stem(n) + 'n' : rag(n, 'on', 'en', 'ön');
+function val(n) {
+  if (endsVowel(n) || !/\p{L}$/u.test(n)) return rag(n, 'val', 'vel');
+  const two = n.match(/(sz|zs|cs|gy|ly|ny|ty)$/i)?.[0], end = ['al', 'el', 'el'][harmony(n)];
+  return two ? n.slice(0, -2) + two[0] + two + end : /(.)\1$/i.test(n) ? n + end : n + n.at(-1).toLowerCase() + end;
+}
+const NUM = ['nulla', 'egy', 'két', 'három', 'négy', 'öt', 'hat', 'hét', 'nyolc', 'kilenc', 'tíz', 'tizenegy', 'tizenkét', 'tizenhárom', 'tizennégy', 'tizenöt', 'tizenhat', 'tizenhét', 'tizennyolc', 'tizenkilenc', 'húsz'];
+const TIMES = ['', 'egyszer', 'kétszer', 'háromszor', 'négyszer', 'ötször', 'hatszor', 'hétszer', 'nyolcszor', 'kilencszer', 'tízszer'];
+const num = n => NUM[n] ?? String(n), cap = s => s && s[0].toLocaleUpperCase('hu') + s.slice(1);
+const LANDS = { England: 'Anglia', Spain: 'Spanyolország', Germany: 'Németország', Morocco: 'Marokkó', France: 'Franciaország', Italy: 'Olaszország', Portugal: 'Portugália', Netherlands: 'Hollandia', Holland: 'Hollandia', Belgium: 'Belgium', Croatia: 'Horvátország', Hungary: 'Magyarország', Poland: 'Lengyelország', Scotland: 'Skócia', Wales: 'Wales', Ireland: 'Írország', Austria: 'Ausztria', Switzerland: 'Svájc', Denmark: 'Dánia', Sweden: 'Svédország', Norway: 'Norvégia', Finland: 'Finnország', Czechia: 'Csehország', Ukraine: 'Ukrajna', Romania: 'Románia', Türkiye: 'Törökország', Argentina: 'Argentína', Brazil: 'Brazília', Mexico: 'Mexikó', USA: 'Amerika', 'United States': 'Amerika', Ghana: 'Ghána', Iceland: 'Izland', Greece: 'Görögország' };
+const the = n => LANDS[n] || (/^[aáeéiíoóöőuúüű]/i.test(n) || /^[FLMNRSX](?![a-zà-ÿ])/.test(n) ? 'az ' : 'a ') + n; // az Arsenal, az FC Barcelona, a Fulham
+const deep = n => n % 10 ? [3, 6, 8].includes(n % 10) : n % 100 !== 10; // 3-ra, 6-ra, 8-ra, 0-ra, 20-ra, de 10-re
+const sc = (a, b) => `${Math.max(a, b)}–${Math.min(a, b)}`, ra = s => s + (deep(+s.split('–').at(-1)) ? '-ra' : '-re'), rol = s => s + (deep(+s.split('–').at(-1)) ? '-ról' : '-ről');
+const listed = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' és ' + a.at(-1) : a[0] || '';
+const smooth = t => cap(t.replace(/(^|[\s(])([aA]) (?=(?:5\d?|1)(?!\d))/g, '$1$2z ').replace(/(?<=\d)[–-](?=[\drb])/g, '\u2060$&\u2060')); // az 5., az 50., az 1. előtt
+const surname = n => (n || '').replace(/^\S\.\s*/, '');
+const WHAT = { cupfinal: 13, pens: 10, record: 10, late: 9, et: 8, back2: 9, rout: 8, herobig: 8, upset: 7, fest: 6, back1: 5, rob: 6, broke: 6, shut: 4, hat: 5, belt: 4, big: 3, two: 1, tight: 2, draw: 2 }; // hírérték
+
+function newsroom() { // az összes cikk, időrendben. A fordulatok körbeforognak, így egymás utáni cikkekben nem ismétlődnek.
+  return once('news', () => {
+    const turn = {}, say = (k, list) => list[(turn[k] = (turn[k] ?? -1) + 1) % list.length], out = new Map, ov = teamOvrs(), night = new Map;
+    evenings(D.all).forEach((e, i) => e.forEach((m, k) => night.set(m.id, { i, k, e })));
+    let record = 0; D.all.forEach((m, i) => { const a = story(m, D.all.slice(0, i), { say, ov, night: night.get(m.id), record }); out.set(m.id, a); record = Math.max(record, Math.abs(m.home.goals - m.away.goals)); });
+    return out;
+  });
+}
+function story(m, old, { say, ov, night, record }) {
+  const win = winner(m), W = win == null ? 'home' : winSide(m), L = other(W), w = nameOf(userOf(m, W)), l = nameOf(userOf(m, L)), wt = the(m[W].team), lt = the(m[L].team), WT = cap(wt), LT = cap(lt);
+  const gw = m[W].goals, gl = m[L].goals, tot = gw + gl, diff = Math.abs(gw - gl), S = sc(gw, gl), flow = goalFlow(m), draw = win == null, pens = m.home.pens != null, T = s => the(m[s].team);
+  const games = playerRows([m]).flatMap(p => p.games), of = s => games.filter(g => g.s === s), top = [...games].filter(g => g.goals).sort((a, b) => b.goals - a.goals || (b.rating ?? 0) - (a.rating ?? 0)), hero = top.find(g => g.s === W && g.goals >= 3), sad = top.find(g => g.s === L && g.goals >= 3);
+  const low = flow ? flow.reduce((b, f) => f[L] - f[W] > b[L] - b[W] ? f : b, { [W]: 0, [L]: 0 }) : null, down = low ? low[L] - low[W] : 0, dec = !draw && flow?.find(f => f[W] === gl + 1 && f.e.side === W);
+  const st = (s, x) => stat(m, s, x), both = x => st(W, x) != null && st(L, x) != null, XG = 'Várható gól (xG)', xw = both(XG) ? st(W, XG) : null, xl = both(XG) ? st(L, XG) : null;
+  const run = (u, f) => { let n = 0; for (let i = old.length - 1; i >= 0; i--) { const x = old[i]; if (x.home_user !== u && x.away_user !== u) continue; if (!f(x)) break; n++; } return n; };
+  const wu = userOf(m, W), lu = userOf(m, L), streak = draw ? 0 : 1 + run(wu, x => winner(x) === wu), was = draw ? 0 : run(lu, x => winner(x) === lu), skid = draw ? 0 : 1 + run(lu, x => winner(x) != null && winner(x) !== lu);
+  const belt = belts().at.get(m.id), bname = belt && BELTS[belt.s % 12][0], cup = cupMatches().get(m.id), oa = ov.get(key(m[W].team))?.ovr, ob = ov.get(key(m[L].team))?.ovr, gap = oa && ob ? oa - ob : 0;
+  const best = record && diff > record && diff >= 5, place = W === 'home' ? 'hazai pályán' : 'idegenben', H = hero && surname(hero.name), dm = dec && dec.e.minute, dp = dec && !dec.e.own_goal && surname(dec.e.player);
+  const kind = draw ? 'draw' : cup?.final ? 'cupfinal' : pens ? 'pens' : best ? 'record' : dec && dec.t > 91 ? 'et' : dec && dec.t >= 83 && diff <= 2 ? 'late' : down >= 2 ? 'back2' : diff >= 7 ? 'rout' : hero?.goals >= 4 ? 'herobig' : gap <= -4 ? 'upset' : was >= 3 ? 'broke'
+    : xw != null && xl - xw >= .5 ? 'rob' : tot >= 9 ? 'fest' : diff >= 5 ? 'rout' : down === 1 ? 'back1' : hero ? 'hat' : gl === 0 && diff >= 3 ? 'shut' : belt?.type === 'change' ? 'belt' : diff >= 3 ? 'big' : diff === 1 ? 'tight' : 'two';
+  const back = low && ra(sc(low[L], low[W]));
+  const head = say('h-' + kind, {
+    cupfinal: [`${w} a kupagyőztes`, `${w} vitrinjébe kerül a serleg`, `Megvan a bajnok: ${w}`],
+    pens: ['Lutri volt, és kihúzták', `${WT} bírta idegekkel`, 'Tizenegy méteren dőlt el'],
+    record: ['Ilyen verés még nem volt', `Történelmi zakó: ${S}`, 'Átírták a rekordok könyvét'],
+    et: ['Százhúsz percig tartott', `Ráadásban roppant össze ${lt}`, `A hosszabbítás ${nak(w)} állt`, 'Kilencven perc nem volt elég'],
+    late: [`A ${dm}. percben szakadt rá a tető`, dp ? `${cap(dp)} mondta ki az utolsó szót` : 'A végén dőlt el', 'A hajrában csattant', `${l} már a hosszabbításra készült`, 'Elúszott a legvégén'],
+    back2: low && [`${cap(rol(sc(low[L], low[W])))} fordítani? Lehet`, `Kettővel ment ${l}, mégis kikapott`, 'Temették, feltámadt', `Elherdálta az előnyét ${lt}`].filter(x => down === 2 || !x.startsWith('Kettővel')),
+    rout: [`${cap(num(gw))} gólt kapott ${lt}`, `${cap(on(l))} átgázolt ${wt}`, 'Kiütés', `Nem volt kegyelem: ${S}`, 'Be kellett volna dobni a törölközőt', 'Ez fájni fog holnap is'],
+    herobig: hero && [`${H} ${num(hero.goals)} gólig meg sem állt`, `${H} egyedül is elég volt`, `${H} megállíthatatlan volt`, `${cap(TIMES[hero.goals] ?? hero.goals + ' alkalommal')} ${H}`],
+    upset: [`Papíron ${l}, pályán ${w}`, 'Borult a papírforma', `Megbotlott az esélyes ${m[L].team}`, 'Leckét kapott az esélyes'],
+    broke: [`${cap(num(was))} győzelem után megállt ${l}`, `Vége ${l} sorozatának`, `${l} is verhető`],
+    rob: [`Helyzetekben ${l}, gólokban ${w}`, `${l} támadott, ${w} nyert`, 'Futball ez, nem igazságszolgáltatás', 'Ezt nehéz lesz megemészteni'],
+    fest: [`${cap(num(tot))} gól, védekezés sehol`, 'A védők szabadnapot vettek ki', `Gólzápor, ${S}`, 'Kapusnak lenni ma rossz üzlet volt', 'Aki pislogott, gólról maradt le'],
+    back1: [`Korán örült ${lt}`, 'Hátrányból, de meglett', `Fordított ${wt}`, `${l} vezetett, ${w} nyert`],
+    hat: hero && [`${H} vitte haza a labdát`, `${H} mesterhármasa döntött`, `Három gól, egy név: ${H}`, `${H} napja volt`],
+    shut: [`Lehúzta a rolót ${wt}`, `${l} ma nem talált a kapuba`, 'Kapott gól nélkül, gond nélkül'],
+    belt: [`${w} derekán az öv`, 'Gazdát cserélt az öv', `${l} öv nélkül távozott`],
+    big: [`Simán hozta ${w}`, `${WT} nem hagyott kérdést`, 'Különbség volt', 'Nem volt ellenszer'],
+    tight: ['Egy gól, de megvan', `Kicentizte ${w}`, `Megszenvedett érte ${wt}`, 'Hajszálon múlt'],
+    two: [`Hozta a kötelezőt ${wt}`, `Nyert ${wt}`, `${w} letudta`, 'Munkagyőzelem'],
+    draw: ['Nem bírtak egymással', 'Pontosztozkodás a kanapén', 'Senki sem ment haza boldogan'] }[kind]);
+  // bevezető
+  const second = draw ? '' : kind === 'late' || kind === 'et' ? `A döntő gól a ${dm}. percben esett${dp ? `, ${dp} szerezte` : ''}.` : low && down >= 1 ? say('lost', [`Pedig volt, amikor még ${l} csapata vezetett ${back}.`, `A győztesnek ${rol(sc(low[L], low[W]))} kellett talpra állnia.`, `${l} csapata ${back} is vezetett, ebből sem maradt semmi.`]) : hero ? say('hero', [`${H} ${num(hero.goals)} gólt vállalt a győzelemből.`, `${H} ${num(hero.goals)} gólig jutott.`, `A nap embere ${H}, aki ${TIMES[hero.goals] ?? hero.goals + ' alkalommal'} is betalált.`, `${H} neve ${TIMES[hero.goals] ?? hero.goals + ' alkalommal'} került fel az eredményjelzőre.`]) : pens ? `A párbajt ${sc(m.home.pens, m.away.pens)} arányban ${wt} nyerte.` : best ? 'Ekkora különbséggel még senki sem nyert, mióta naplót vezetünk.' : '';
+  const lead = [draw ? say('l-draw', [`${cap(T('home'))} és ${T('away')} ${S} arányú döntetlent játszott. Se ${nameOf(m.home_user)}, se ${nameOf(m.away_user)} nem tudott mit kezdeni a másikkal.`]) : pens ? `${WT} tizenegyesekkel verekedte át magát a párharcon ${lt} ellen, a rendes játékidőben ${S} volt.`
+    : say('l', [`${w} ${wt} élén ${ra(S)} győzött, ${l} és ${lt} üres kézzel távozott.`, `${WT}, ${val(w)} a kispadon, ${ra(S)} nyert ${place} ${lt} ellen.`, `${cap(place)} nyert ${ra(S)} ${w} csapata, ${wt}. A túloldalon ${l} ült, ${lt} színeiben.`, `${S} lett a vége ${wt} és ${lt} meccsének, a három pont ${nal(w)} maradt.`]), second].filter(Boolean).join(' ');
+  // a meccs menete
+  const min = e => `${e.minute}.`, names = r => { const g = new Map; for (const f of r) { const n = surname(f.e.player); g.set(n, [...g.get(n) || [], min(f.e)]); } return listed([...g].map(([n, t]) => `${n} (${t.join(', ')})`)); };
+  function half(part, start) {
+    const runs = []; for (const f of part) { const r = runs.at(-1); if (r && r[0].e.side === f.e.side) r.push(f); else runs.push([f]); }
+    let was = start; const text = [], tidy = () => { if (text[0]) text[0] = text[0].replace(/^Aztán (.)/, (_, x) => x.toLocaleUpperCase('hu')); };
+    for (const r of runs) {
+      const a = r[0].e.side, b = other(a), t = T(a), end = r.at(-1), s = sc(end.home, end.away), p0 = was[a] - was[b], p1 = end[a] - end[b], e = r[0].e, n = surname(e.player), odd = r.some(f => f.e.own_goal || !f.e.player), M = e.minute;
+      const how = e.penalty ? ' tizenegyesből' : '', quick = was.t != null && r[0].t - was.t <= 5 && r[0].t > was.t, again = e.assist && surname(e.assist) !== n ? surname(e.assist) : '';
+      if (r.length === 1) {
+        if (e.own_goal) text.push(`A ${M}. percben ${n ? `${n} a saját kapujába továbbított` : 'öngól esett'}, ${s}.`);
+        else if (!n) text.push(`A ${M}. percben ${p1 === 0 ? `egyenlített ${t}` : p0 === 0 ? `előnybe került ${t}` : p1 > 0 ? `növelte előnyét ${t}` : `szépített ${t}`} (${s}).`);
+        else if (!was.home && !was.away) text.push(r[0].t <= 10 ? say('quick', [`Alig kezdődött el, a ${M}. percben${how} már be is talált ${n}.`, `Korán jött az első gól, ${n} a ${M}. percben${how} vette be a kaput.`, `${n} nem teketóriázott, a ${M}. percben${how} megszerezte a vezetést.`]) : say('open', [`A ${M}. percben ${n}${how} megszerezte a vezetést.`, `${n} törte meg a jeget a ${M}. percben${how}, ${t} vezetett.`, `Az első gólra a ${M}. percig kellett várni, akkor ${n}${how} volt eredményes.`]));
+        else if (p1 === 0) text.push(quick ? say('eqq', [`A válasz nem késett: ${n} a ${M}. percben${how} egyenlített (${s}).`, `Nem sokáig örülhettek, a ${M}. percben ${n}${how} kiegyenlített (${s}).`]) : say('eq', [`A ${M}. percben ${n}${how} egyenlített, ${s}.`, `${n} a ${M}. percben${how} visszahozta a döntetlent (${s}).`, `Aztán ${n} a ${M}. percben${how} egálra módosított (${s}).`]));
+        else if (p0 === 0) text.push(say('go', [`A ${M}. percben ${n}${how} előnyhöz juttatta a csapatát (${s}).`, `${n} góljával (${M}.) ${t} ment el, ${s}.`, `A ${M}. percben ${n}${how} talált be, és már ${t} vezetett ${ra(s)}.`]));
+        else if (p1 > 0) text.push(again ? say('morea', [`${again} passzából ${n} növelte a különbséget a ${M}. percben (${s}).`, `A ${M}. percben ${again} tálalt, ${n} értékesített, ${s}.`]) : say('more', [`A ${M}. percben ${n}${how} növelte a különbséget (${s}).`, `${n} a ${M}. percben${how} rátett még egyet, ${s}.`, `A ${M}. percben${how} ${n} góljával tovább nőtt a különbség (${s}).`]));
+        else text.push(say('less', [`A ${M}. percben ${n}${how} szépített (${s}).`, `${n} a ${M}. percben${how} visszahozott valamit a reményből, ${s}.`, `${n} góljával (${M}.) közelebb jött ${t}, ${s}.`]));
+      } else if (odd) text.push(`${cap(t)} zsinórban ${num(r.length)} gólt szerzett a ${r[0].e.minute}. és a ${end.e.minute}. perc között, ${s} lett.`);
+      else if (p0 < 0 && p1 > 0) text.push(say('turn', [`${cap(t)} megfordította a meccset, ${names(r)} góljaival már ${ra(s)} vezetett.`, `Innen jött a fordítás: ${names(r)} betalált, ${s}.`]));
+      else if (p1 === 0) text.push(say('lev', [`${names(r)} góljaival egyenlített ${t} (${s}).`, `${cap(t)} visszakapaszkodott: ${names(r)}, és máris ${s} állt a táblán.`]));
+      else if (p1 < 0) text.push(say('close', [`${names(r)} góljaival ${ra(s)} jött fel ${t}.`, `${cap(t)} nem adta fel, ${names(r)} révén ${ra(s)} zárkózott.`]));
+      else if (p0 > 0) text.push(say('roll', [`${cap(t)} nem állt le: ${names(r)} góljaival már ${s} állt a táblán.`, `Jött a folytatás is, ${names(r)} találataival ${ra(s)} nőtt a különbség.`, `Innentől egy kapura ment a játék: ${names(r)}, ${s}.`]));
+      else text.push(say('away', [`${names(r)} góljaival ${ra(s)} ellépett ${t}.`, `${cap(t)} rákapcsolt, ${names(r)} góljaival ${ra(s)} húzott el.`, `Aztán ${names(r)} góljaival meglógott ${t}, ${s}.`]));
+      was = end;
+    }
+    tidy(); return { text: text.map(cap), was };
+  }
+  const paras = []; let ht = null;
+  if (flow) {
+    const zero = { home: 0, away: 0 }, first = flow.filter(f => f.t < 46), sec = flow.filter(f => f.t >= 46 && f.t < 91), ext = flow.filter(f => f.t >= 91), A = half(first, zero), B = half(sec, { ...A.was, t: null }), E = half(ext, { ...B.was, t: null }); ht = A.was;
+    const hs = sc(ht.home, ht.away), hl = ht.home > ht.away ? 'home' : 'away';
+    paras.push([...A.text, first.length ? ht.home === ht.away ? say('hte', [`${cap(hs)} volt a félidő.`, `Egál a szünetben (${hs}).`]) : say('ht', [`A szünetben ${hs} állt a táblán.`, `${cap(ra(hs))} vezetett ${T(hl)} a félidőben.`, `A pihenőre ${hs} után vonultak a csapatok.`]) : say('ht0', ['Az első félidőben nem esett gól.', 'Gól nélkül telt az első negyvenöt perc.', 'A szünetig senki sem talált be.'])].join(' '));
+    if (sec.length) B.text[0] = say(first.length ? 'h2' : 'h2x', first.length ? ['Fordulás után sem ültek le a csapatok. ', 'A második félidő is gólt hozott. ', '', 'Szünet után folytatódott a gólgyártás. ', ''] : ['Szünet után megjöttek a gólok. ', 'A második félidő kárpótolt mindenkit. ']) + B.text[0];
+    else B.text.push(say('h20', ['A második félidő már nem hozott gólt.', 'Fordulás után nem változott az eredmény.', 'A szünet után már egyik kapuba sem ment be.']));
+    if (ext.length || extraTime(m) && B.was.home === B.was.away) B.text.push('Jöhetett a hosszabbítás.', ...(ext.length ? E.text : ['Ott már nem esett gól.']));
+    paras.push(B.text.join(' '));
+  } else if (tot) {
+    const by = s => of(s).filter(g => g.goals).sort((a, b) => b.goals - a.goals).map(g => surname(g.name) + (g.goals > 1 ? ` ${TIMES[g.goals] ?? g.goals + ' alkalommal'}` : ''));
+    paras.push(SIDES.filter(s => by(s).length).map((s, i) => `${cap(T(s))} oldalán ${listed(by(s))} ${i ? 'talált be' : 'volt eredményes'}.`).join(' '));
+  }
+  // számok
+  const n = [], add = (k, l) => n.push(say(k, l)), POS = 'Labdabirtoklás %', SH = 'Lövések';
+  if (xw != null) {
+    if (!draw && xl - xw >= .3) add('xr', [`A helyzetek alapján ${l} csapatának kellett volna nyernie: ${fmt(xl, 2)} várható gól állt az oldalán, ${nal(w)} csak ${fmt(xw, 2)}.`, `Várható gólban ${l} jött ki jobban (${fmt(xl, 2)}, ${nal(w)} ${fmt(xw, 2)}), de azért nem jár pont.`]);
+    else if (xw - xl >= .7) add('xw', [`Helyzetekben is ${wt} volt jobb, ${fmt(xw, 2)} várható gól jutott neki, az ellenfélnek ${fmt(xl, 2)}.`, `A statisztika sem mond mást: várható gólban ${fmt(xw, 2)}–${fmt(xl, 2)} ${w} javára.`, `Nem a szerencsén múlt: várható gólban ${wt} ${fmt(xw, 2)}, ${lt} ${fmt(xl, 2)}.`, `A papírforma a helyzeteknél is kijött: ${w} ${fmt(xw, 2)}, ${l} ${fmt(xl, 2)} várható gól.`]);
+    if (gw - xw >= 1.8) add('fin', [`${WT} ${fmt(xw, 2)} várható gólból lőtt ${gw} gólt, ennél pontosabban aligha lehet.`, `A befejezésre nem lehetett panasz: ${fmt(xw, 2)} várható gólból ${gw} lett.`]);
+  }
+  if (!draw && both(POS) && st(L, POS) >= 53) add('pos', [`A labdát többet járatta ${lt} (${fmt(st(L, POS))}%), csak épp nem kezdett vele semmit.`, `Hiába volt ${nal(l)} többet a labda (${fmt(st(L, POS))}%).`]);
+  if (n.length < 2 && !draw && both(SH) && st(L, SH) >= st(W, SH) + 3) add('sh', [`Lövésből ${lt} próbálkozott többet: ${st(L, SH)} áll a győztes ${st(W, SH)} kísérletével szemben.`]);
+  else if (n.length < 2 && st(W, SH) && !draw) add('shw', [`${cap(num(st(W, SH)))} lövés, ${num(gw)} gól, így is lehet gazdálkodni.`, `${WT} ${st(W, SH)} lövésből szerzett ${gw} gólt.`, `A győzteseknek ${st(W, SH)} lövés kellett a ${gw} gólhoz.`]);
+  if (!draw && st(L, 'Védések') >= 6) add('gk', [`${LT} kapusa ${num(st(L, 'Védések'))} védéssel még a kisebbik rossz volt.`, `${cap(num(st(L, 'Védések')))} védéssel ${lt} kapusán biztosan nem múlt.`, `${LT} kapusának ${num(st(L, 'Védések'))} védésért ital jár.`]);
+  for (const e of m.events.filter(e => e.type === 'red')) { const p = surname(e.player) || 'Egy játékos', at = e.minute ? ` a ${e.minute}. percben` : ''; add('red', [`${p}${at} idő előtt az öltözőbe vonulhatott, piros lapot kapott.`, `Piros lapot is láttunk, ${p} hagyta magára${at} a csapatát.`, `${p}${at} a kiállítás sorsára jutott, ${T(e.side)} tíz emberrel fejezte be.`]); }
+  const y = cardCount(m, 'home', 'yellow') + cardCount(m, 'away', 'yellow'); if (y >= 4) add('yel', [`A játékvezető ${num(y)} sárga lapot osztott ki.`, `Kemény meccs volt, ${num(y)} sárga lappal.`]);
+  const flop = of(L).filter(g => g.ovr >= 84 && g.rating != null && g.rating < 6 && lineOf(g.pos || '') !== 'gk').sort((a, b) => a.rating - b.rating)[0]; if (flop && !draw) add('flop', [`${surname(flop.name)} ${fmt(flop.rating)} osztályzatot kapott, ettől a névtől többet várnak.`, `A vesztesek sztárja, ${surname(flop.name)} (${fmt(flop.rating)}) végig láthatatlan maradt.`]);
+  if (sad && !draw) n.push(`${surname(sad.name)} ${num(sad.goals)} gólja ezúttal kevés volt.`);
+  if (n.length) paras.push(n.slice(0, 4).join(' '));
+  // mi következik ebből
+  const c = [];
+  if (cup) c.push(cup.final && !draw ? `Ezzel eldőlt ${the(cup.cup.name)}, a győztes ${nameOf(cup.state.champ)}.` : `A meccs ${the(cup.cup.name)} része volt (${cup.label.toLowerCase()}).`);
+  if (belt?.type === 'change') c.push(say('bc', [`Az öv is gazdát cserélt: ${the(bname)} mostantól ${nal(w)} van.`, `${w} a győzelemmel elvette ${tol(l)} a hónap övét (${bname}).`]));
+  else if (belt?.type === 'first') c.push(`${cap(MONTHS[belt.s % 12])} első győztese elvitte a hónap övét is, ${the(bname)} ${w} derekára került.`);
+  else if (belt?.type === 'vacant') c.push(`A gazdátlanul maradt öv (${bname}) ${w} derekára került.`);
+  else if (belt?.type === 'kept' && (belt.def === 1 || belt.def % 3 === 0)) c.push(say('bk', [`${nameOf(belt.u)} ezzel ${belt.def === 1 ? 'először' : belt.def + '. alkalommal'} védte meg az övet (${bname}).`, `Az öv maradt a helyén, ${nal(nameOf(belt.u))} ez ${belt.def === 1 ? 'az első' : `már a ${belt.def}.`} védés.`]));
+  if (was >= 3) c.push(`${l} ${num(was)} győztes meccs után kapott ki.`); else if (streak >= 3) c.push(say('str', [`${w} sorozatban a ${streak}. meccsét nyerte.`, `${nak(w)} ez zsinórban a ${streak}. győzelme.`])); else if (skid >= 3) c.push(`${l} sorozatban ${skid}. alkalommal hagyta el vesztesen a kanapét.`);
+  if (hero) { const g = [...old, m].reduce((n, x) => n + SIDES.reduce((k, s) => k + (key(x[s].team) === key(m[W].team) ? x[s].players.filter(p => key(p.name) === key(hero.name)).reduce((q, p) => q + (p.goals || 0), 0) : 0), 0), 0); if (g > hero.goals) c.push(`${H} már ${g} gólnál jár ${wt} színeiben.`); }
+  if (!draw && night.k === night.e.length - 1 && night.k > 1) { const x = night.e.filter(q => winner(q) === wu).length, z = night.e.filter(q => winner(q) === lu).length; c.push(new Set(night.e.flatMap(q => [q.home_user, q.away_user])).size === 2 ? `Ez volt az este utolsó meccse, a mérleg ${x === z ? `${x}–${z}` : `${sc(x, z)} ${x > z ? w : l} javára`}.` : 'Ez volt az este utolsó meccse.'); }
+  if (c.length) paras.push(c.slice(0, 3).join(' '));
+  const h2h = [...old, m].filter(x => [wu, lu].includes(x.home_user) && [wu, lu].includes(x.away_user)), hw = u => h2h.filter(x => winner(x) === u).length;
+  const kicker = cup ? `${cup.cup.name} · ${cup.label}` : belt?.type === 'change' ? 'Övcsere' : belt?.type === 'kept' || belt?.type === 'first' ? 'Övmeccs' : 'Kanapéfoci';
+  return { m, kind, kicker, head: smooth(head), lead: smooth(lead), paras: paras.filter(Boolean).map(p => p.split(/(?<=[a-záéíóöőúüű)%][.]) (?=[a-z])/).map(cap).join(' ')).map(smooth), ht, hero: top[0], W, L, h2h: `${nameOf(wu)}–${nameOf(lu)} egymás ellen: ${hw(wu)}–${hw(lu)}`, value: WHAT[kind] + diff / 3 + tot / 6 + (cup ? 3 : 0) + (belt?.type === 'change' ? 2 : 0) + (sad ? 1 : 0) };
+}
+function protocol(a) { // a lapok jegyzőkönyve: fejléc, gólszerzők, lapok, osztályzatok
+  const { m } = a, g = s => { const by = new Map; sorted(m.events).filter(e => e.type === 'goal' && e.side === s).forEach(e => { const n = (surname(e.player) || 'ismeretlen') + (e.own_goal ? ' öngól' : ''); by.set(n, [...by.get(n) || [], (e.minute || '?') + (e.penalty ? ', 11-esből' : '')]); }); return [...by].map(([n, t]) => `${n} (${t.map(x => x.includes(',') ? x.replace(',', '.,') : x + '.').join(', ')})`).join(', '); };
+  const card = t => SIDES.map(s => m.events.filter(e => e.type === t && e.side === s).map(e => `${surname(e.player) || 'ismeretlen'}${e.minute ? ` (${e.minute}.)` : ''}`).join(', ')), pair = ([x, y]) => x && y ? `${x}, ill. ${y}` : x || y;
+  const order = { gk: 0, def: 1, mid: 2, att: 3 }, marks = s => { const l = [[], [], [], [], []]; m[s].players.filter(p => p.rating != null).forEach(p => l[order[lineOf(p.pos)] ?? 4].push(`${surname(p.name)} ${fmt(p.rating)}`)); return l.filter(x => x.length).map(x => x.join(', ')).join(' – '); };
+  const row = (t, v) => v ? `<p><b>${t}</b> ${esc(v)}</p>` : '', ht = a.ht ? ` (${a.ht.home}–${a.ht.away})` : '';
+  return `<aside class="proto"><h3>${esc(m.home.team)}–${esc(m.away.team)} ${esc(scoreText(m))}${ht}</h3><p>${esc(cap(date(m.played_at)))}, kanapé, ${new Set([m.home_user, m.away_user]).size} néző. Vezette: a konzol.</p>
+  <p>${esc(m.home.team)}: ${esc(nameOf(m.home_user))}. ${esc(m.away.team)}: ${esc(nameOf(m.away_user))}.</p>${row('Gólszerző:', pair(SIDES.map(g)))}${row('Sárga lap:', pair(card('yellow')))}${row('Kiállítva:', pair(card('red')))}
+  ${SIDES.map(s => row(`${esc(m[s].team)}:`, marks(s))).join('')}<p>${esc(a.h2h)}</p></aside>`;
+}
+
+/* élő közvetítés: a legfrissebb bejegyzés van felül */
+function live(a) {
+  const { m } = a, evs = sorted(m.events), out = [{ min: '1’', t: 'Elkezdődött!', x: `${m.home.team} a hazai, ${m.away.team} a vendég. A kontrollernél ${nameOf(m.home_user)} és ${nameOf(m.away_user)}.`, c: '' }], flow = goalFlow(m), got = new Map, n = { home: 0, away: 0 }, id = m.id;
+  const pick = (l, k) => l[(id + k) % l.length], score = () => `${n.home}–${n.away}`; let paused = false, k = 0, before = null;
+  for (const e of evs) {
+    const t = minute(e), p = surname(e.player), T = the(m[e.side].team), M = e.minute; k++;
+    if (!paused && t >= 46) { out.push({ min: 'Szünet', t: 'Félidő.', x: flow ? `${score()} az állás.` : '', c: 'pause', s: score() }); paused = true; }
+    if (e.type === 'goal') {
+      const d0 = n[e.side] - n[other(e.side)]; n[e.side]++; const d = d0 + 1, c = e.own_goal ? 0 : (got.get(e.side + p) || 0) + 1; if (p && !e.own_goal) got.set(e.side + p, c);
+      const first = n.home + n.away === 1, state = !flow ? '' : first ? `Vezet ${T}.` : d === 0 ? pick(['Egyenlő az állás!', 'Kezdődik elölről az egész!', 'Megvan az egyenlítés!'], k) : d === 1 ? pick([`Újra kell számolni, mert vezet ${T}!`, `Előnyben ${T}!`], k) : d < 0 ? pick(['Szépítés, van még remény.', 'Valami visszajött.', 'Egy lépéssel közelebb.'], k) : d >= 5 ? pick(['Ezt már nézni is rossz.', 'Valaki állítsa le.', 'Már csak a számlálót pörgetik.'], k) : pick(['Nő a különbség.', 'Hátradőlhet a kispad.', 'Nagyon megy a szekér.'], k);
+      const more = [c === 2 && 'Duplázott!', c === 3 && 'Megvan a mesterhármasa!', c > 3 && smooth(`Ez már a ${c}. gólja!`), e.penalty && 'Tizenegyesből.', e.assist && `A gólpassz: ${surname(e.assist)}.`, before != null && t - before <= 2 && 'Percek alatt a második!'].filter(Boolean).join(' '); before = t;
+      out.push({ min: M ? M + '’' : '', t: `${e.own_goal ? 'Öngól!' : pick(['GÓÓÓL!', 'GÓL!', 'Bent van!', 'GÓÓÓÓÓL!'], k)} ${p ? p + '!' : ''} ${score()}`, x: [state, more].filter(Boolean).join(' '), c: 'goal', s: score() });
+    } else out.push({ min: M ? M + '’' : '', ...{ yellow: { t: `Sárga lap: ${p || T}`, x: pick(['Bekerült a noteszba.', 'Ezt nem lehetett megúszni.', 'Innentől óvatosabban.'], k), c: 'yellow' }, red: { t: `KIÁLLÍTÁS! ${p}`, x: `${cap(T)} emberhátrányban.`, c: 'red' }, sub: { t: `Csere, ${m[e.side].team}`, x: `${p} jön${e.off ? `, ${surname(e.off)} megy` : ''}.`, c: '' }, injury: { t: `Sérülés: ${p || T}`, x: 'Ápolni kell.', c: '' } }[e.type], s: score() });
+  }
+  if (m.home.pens != null) out.push({ min: '11-esek', t: `Tizenegyespárbaj: ${m.home.pens}–${m.away.pens}`, x: '', c: 'goal' });
+  const w = winner(m); out.push({ min: 'Vége', t: `LEFÚJTÁK! ${scoreText(m)}`, x: w == null ? 'Döntetlen, senki sem elégedett.' : `${nameOf(w)} nyert.`, c: 'pause', s: `${m.home.goals}–${m.away.goals}` });
+  return out;
+}
+const liveRow = (r, on = '') => `<li class="${r.c} ${on}"><span>${esc(r.min)}</span><div><b>${esc(r.t)}</b> ${esc(r.x)}</div></li>`;
+let liveTimer = 0;
+function playLive(id) { // a meccs újra, bejegyzésenként
+  const a = newsroom().get(id), rows = live(a), list = $('#live'), head = $('#livehead'), b = $('[data-live]'); let i = 0;
+  clearTimeout(liveTimer); if (b.dataset.on) return stop();
+  function stop() { delete b.dataset.on; b.textContent = 'Lejátszás élőben'; head.classList.remove('on'); $('b', head).textContent = `${a.m.home.goals}–${a.m.away.goals}`; $('small', head).textContent = 'Vége'; list.innerHTML = [...rows].reverse().map(r => liveRow(r)).join(''); }
+  b.dataset.on = 1; b.textContent = 'Ugrás a végére'; head.classList.add('on'); list.innerHTML = ''; $('b', head).textContent = '0–0';
+  (function step() { if (!list.isConnected) return; const r = rows[i++]; if (!r) return stop(); list.insertAdjacentHTML('afterbegin', liveRow(r, 'in')); if (r.s) $('b', head).textContent = r.s; $('small', head).textContent = r.min; liveTimer = setTimeout(step, r.c === 'goal' ? 2200 : r.c === 'red' ? 1900 : 1100); })();
+}
+
+/* sajtófotó: a meccs első képei közül az, amelyik nem menü és nem fekete */
+const photos = new Map;
+function pressPhoto(m) {
+  if (!photos.has(m.id)) photos.set(m.id, (async () => {
+    let best = null;
+    for (const n of m.images.slice(0, 4)) {
+      const i = await artImg(n + '-thumb'); if (!i) continue;
+      const c = document.createElement('canvas'); c.width = 64; c.height = 36; const g = c.getContext('2d', { willReadFrequently: true }), k = i.naturalWidth / 1920;
+      if (Math.abs(i.naturalWidth / i.naturalHeight - 16 / 9) > .03) continue;
+      g.drawImage(i, 640 * k, 140 * k, 1240 * k, 698 * k, 0, 0, 64, 36); const d = g.getImageData(0, 0, 64, 36).data; let lum = 0, green = 0, bright = 0;
+      for (let q = 0; q < d.length; q += 4) { const v = (d[q] + d[q + 1] + d[q + 2]) / 3; lum += v; if (v > 90) bright++; if (d[q + 1] > d[q] * 1.12 && d[q + 1] > d[q + 2] * 1.2) green++; }
+      const N = 64 * 36; lum /= N; green /= N; bright /= N; const pitch = green > .5, s = lum < 52 || !pitch && bright < .12 ? 0 : pitch ? 1 : 2 + bright; // a statisztikák sötétített háttéren vannak
+      if (s > (best?.s ?? 0)) best = { s, lum, green, bright, src: '/images/' + n, crop: pitch ? [420, 96, 1190, 669] : [640, 140, 1240, 698] };
+    }
+    return best;
+  })());
+  return photos.get(m.id);
+}
+async function hangPhotos() {
+  for (const f of $$('[data-photo]')) { const m = D.all.find(x => x.id === +f.dataset.photo), p = m && await pressPhoto(m).catch(() => null); if (!f.isConnected) return; if (p) f.innerHTML = cut(p.src.slice(8), p.crop, `Jelenet a meccsről: ${m.home.team}–${m.away.team}`); }
+}
+const photo = (m, cls = '') => `<div class="ph ${cls}" data-photo="${m.id}"><div class="nophoto">${crest(m.home.team, 'lg')}<b>${m.home.goals}–${m.away.goals}</b>${crest(m.away.team, 'lg')}</div></div>`;
+const mast = (sub, small) => `<div class="mast${small ? ' small' : ''}"><a href="#ujsag">${PAPER}</a><span>${sub}</span></div>`;
+const scoreLine = m => `${esc(m.home.team)}–${esc(m.away.team)} ${esc(scoreText(m))}`;
+const ADS = ['Elcserélném jobb hátvédemet bármire. Jelige: Lassú.', 'Kontrollert vennék, a régi nekiment a falnak. Magától.', 'Kapuskesztyű eladó, alig használt. Sajnos.', 'Védekezést tanítok kezdőknek. Referencia nincs.', 'Elveszett a középpályám valahol a 60. perc körül. A megtalálót megdicsérem.', 'Buszvezetőt keresek a tizenhatosom elé, akár azonnali kezdéssel.', 'Visszavágót kérek! Naponta, bármikor. Ajtó nyitva.', 'Taktikai tábla ingyen elvihető, úgysem nézte senki.', 'Kanapé bal oldala kiadó. A jobb oldal szerencsés, az marad.', 'Megunt kifogásokat veszek nagy tételben. „Beragadt a gomb” már van.', 'Keresem azt, aki szerint ez csak játék. Beszédem van vele.', 'Csapatkapitányi karszalag eladó, a gazdája lemondott a 70. percben.'];
+function eveningTeam(ms) { // az este tizenegye, 4-3-3
+  const used = new Set, pick = (line, n) => playerRows(ms).flatMap(p => p.games.map(g => ({ g, u: p.user }))).filter(x => x.g.rating != null && lineOf(x.g.pos || '') === line).sort((a, b) => b.g.rating - a.g.rating || b.g.goals - a.g.goals).filter(x => { const k = fkey(x.g.name, x.g.m[x.g.s].team); return !used.has(k) && used.add(k); }).slice(0, n);
+  return [['gk', 1], ['def', 4], ['mid', 3], ['att', 3]].map(([l, n]) => pick(l, n));
+}
+function article(id) {
+  const a = newsroom().get(+id); if (!a) return '<section class="card"><h1>Nincs ilyen cikk</h1><a href="#ujsag">Vissza a címlapra</a></section>';
+  const { m } = a, list = D.all, i = list.indexOf(m), nav = (x, t) => x ? `<a href="#ujsag/${x.id}">${t}</a>` : '<span></span>', rows = live(a);
+  return `<article class="paper">${mast(esc(day(m)), true)}<p class="kicker">${esc(a.kicker)}</p><h1>${esc(a.head)}</h1><p class="lead">${esc(a.lead)}</p>
+  <div class="artgrid"><div>${photo(m)}<p class="cap2">${a.hero ? `${esc(a.hero.name)} (${esc(a.hero.m[a.hero.s].team)}) ${num(a.hero.goals)} góllal zárt. ` : ''}<span>Fotó: a kanapéról</span></p><div class="cols">${a.paras.map(p => `<p>${esc(p)}</p>`).join('')}</div>${protocol(a)}</div>
+  <aside><div class="livebox"><div id="livehead"><i>ÉLŐ</i>${crest(m.home.team, 'sm')}<b>${m.home.goals}–${m.away.goals}</b>${crest(m.away.team, 'sm')}<small>Vége</small></div><button type="button" data-live="${m.id}">Lejátszás élőben</button><h3>Percről percre</h3><ol id="live">${rows.reverse().map(r => liveRow(r)).join('')}</ol></div></aside></div>
+  <div class="row artnav">${nav(list[i - 1], 'Előző meccs')}<a href="#meccs/${m.id}">Statisztikák</a><button type="button" data-poster="${m.id}">Letöltés képként</button>${nav(list[i + 1], 'Következő meccs')}</div></article>`;
+}
+function newsPage(id) {
+  const ev = evenings(D.all); if (!ev.length) return empty(); setTimeout(hangPhotos);
+  if (id && !/^e\d+$/.test(id)) return article(id);
+  const i = id && ev[+id.slice(1)] ? +id.slice(1) : ev.length - 1, ms = ev[i], news = newsroom(), all = ms.map(m => news.get(m.id)).sort((a, b) => b.value - a.value || b.m.id - a.m.id), [first, ...rest] = all, link = (a, t) => `<a href="#ujsag/${a.m.id}">${t}</a>`;
+  const people = D.players.filter(p => ms.some(m => m.home_user === p.id || m.away_user === p.id)).map(p => { const x = ms.filter(m => m.home_user === p.id || m.away_user === p.id), g = f => x.reduce((n, m) => n + m[f(sideOf(m, p.id))].goals, 0); return { p, n: x.length, w: x.filter(m => winner(m) === p.id).length, d: x.filter(m => winner(m) == null).length, f: g(s => s), a: g(other) }; }).sort((a, b) => b.w - a.w || b.f - b.a - a.f + a.a);
+  const ids = new Set(ms.map(m => m.id)), won = people.flatMap(({ p }) => trophies(p.id).filter(t => ids.has(t.when?.id) && t.cat !== 'Szégyenfal').map(t => ({ p, t }))), shame = people.flatMap(({ p }) => trophies(p.id).filter(t => ids.has(t.when?.id) && t.cat === 'Szégyenfal').map(t => ({ p, t })));
+  const b = belts().seasons.find(x => x.s === seasonAt(time(ms.at(-1)))), lastBelt = b?.reigns.findLast(r => time(r.from) <= time(ms.at(-1))), xi = eveningTeam(ms), bench = (k, n) => [...Array(Math.min(n, ADS.length))].map((_, j) => ADS[(k * n + j) % ADS.length]);
+  const by = l => people.map(({ p }) => { const x = l.filter(z => z.p === p).map(z => z.t.name); return x.length ? `<p><b>${esc(p.name)}:</b> ${esc(x.slice(0, 6).join(', '))}${x.length > 6 ? ` és még ${x.length - 6}` : ''}.</p>` : ''; }).join('');
+  return `<div class="row between"><span class="muted">Minden este új lapszám.</span><div class="row filters"><select data-issue aria-label="Lapszám">${ev.map((e, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${k + 1}. szám, ${esc(day(e[0]))}</option>`).reverse().join('')}</select><button type="button" class="primary" data-poster="${first.m.id}">Címlap letöltése</button></div></div>
+  <article class="paper">${mast(`${esc(day(ms[0]))} · ${i + 1}. szám · Ára: egy vesztes meccs`)}
+  <div class="front"><div class="top"><p class="kicker">${esc(first.kicker)}</p><h1>${link(first, esc(first.head))}</h1>${photo(first.m)}<p class="lead">${esc(first.lead)}</p><div class="cols">${first.paras.map(p => `<p>${esc(p)}</p>`).join('')}</div><p>${link(first, 'A teljes cikk, percről percre')}</p></div>
+  <aside><section><h3>Az este állása</h3><table><tr><th>Név</th><th>M</th><th>Gy</th><th>D</th><th>Gólok</th></tr>${people.map(x => `<tr><td>${esc(x.p.name)}</td><td>${x.n}</td><td>${x.w}</td><td>${x.d}</td><td>${x.f}–${x.a}</td></tr>`).join('')}</table></section>
+  ${lastBelt ? `<section><h3>Kinél az öv?</h3><a href="#ov/${b.s}">${beltArt(b.s % 12)}</a><p><b>${esc(BELTS[b.s % 12][0])}:</b> lapzártakor ${esc(nal(nameOf(lastBelt.u)))}.</p></section>` : ''}
+  ${won.length ? `<section><h3>Kitüntetések</h3>${by(won)}</section>` : ''}${shame.length ? `<section><h3>Szégyenfal</h3>${by(shame)}</section>` : ''}
+  <section><h3>Apróhirdetés</h3>${bench(i, 4).map(x => `<p class="ad">${x}</p>`).join('')}</section></aside></div>
+  ${rest.length ? `<div class="second">${rest.slice(0, 3).map(a => `<section>${photo(a.m)}<p class="kicker">${esc(a.kicker)}</p><h2>${link(a, esc(a.head))}</h2><p>${esc(a.lead)}</p></section>`).join('')}</div>` : ''}
+  ${xi.every(l => l.length) ? `<section class="xi"><h3>Az este tizenegye</h3>${xi.map(l => `<div>${l.map(({ g, u }) => `<span>${face(g.name, g.m[g.s].team)}<b>${esc(surname(g.name))}</b><small>${fmt(g.rating)} · ${esc(nameOf(u))}</small></span>`).join('')}</div>`).join('')}</section>` : ''}
+  ${rest.length > 3 ? `<div class="briefs">${rest.slice(3).map(a => `<section><h3>${link(a, esc(a.head))}</h3><p><b>${scoreLine(a.m)}.</b> ${esc(a.lead.split(/(?<=\.) (?=[A-ZÁÉÍÓÖŐÚÜŰ])/).at(-1))}</p></section>`).join('')}</div>` : ''}</article>`;
+}
+async function poster(id) { // álló kép a csoportchatbe
+  const a = newsroom().get(id), { m } = a, WD = 1080, H = 1350, c = document.createElement('canvas'), g = c.getContext('2d'), X = 56, IN = WD - 2 * X; c.width = WD; c.height = H;
+  const serif = 'Georgia,"Times New Roman",serif', font = (s, w = 400, f = serif) => g.font = `${w} ${s}px ${f}`;
+  const wrap = (t, width) => { const out = []; let l = ''; for (const x of t.split(' ')) { const n = l ? l + ' ' + x : x; if (g.measureText(n).width > width && l) { out.push(l); l = x; } else l = n; } return [...out, l]; };
+  const p = await pressPhoto(m).catch(() => null), img = p && await loadImg(p.src).catch(() => null), marks = []; for (const s of SIDES) { const k = crestSrc(m[s].team); marks.push(k ? await artImg(k) : null); }
+  g.fillStyle = '#f4efe3'; g.fillRect(0, 0, WD, H); g.fillStyle = '#b3131b'; g.fillRect(0, 0, WD, 132); g.fillStyle = '#fff'; g.textAlign = 'left'; font(76, 'italic 900'); g.fillText(PAPER, X, 92); g.textAlign = 'right'; font(24); g.fillText(day(m), WD - X, 84);
+  g.textAlign = 'left'; g.fillStyle = '#b3131b'; font(26, 700, 'system-ui,"Segoe UI",sans-serif'); g.fillText(a.kicker.toLocaleUpperCase('hu'), X, 186, IN);
+  let s = 92, lines; do { font(s, 700); lines = wrap(a.head, IN); s -= 4; } while (lines.length > 2 && s > 52); s += 4; g.fillStyle = '#16130f'; let y = 186; for (const l of lines) g.fillText(l, X, y += s * 1.04, IN); y += 34;
+  const ph = 540; if (img) { const k = img.naturalWidth / 1920, [cx, cy, cw] = p.crop, ch = cw * ph / IN; g.drawImage(img, cx * k, (cy + Math.max(0, p.crop[3] - ch) / 2) * k, cw * k, ch * k, X, y, IN, ph); } else { g.fillStyle = '#1d2a22'; g.fillRect(X, y, IN, ph); }
+  y += ph; g.fillStyle = '#16130f'; g.fillRect(X, y, IN, 104); marks.forEach((i, k) => i && (g.save(), g.beginPath(), g.arc(k ? WD - X - 60 : X + 60, y + 52, 40, 0, 7), g.clip(), g.drawImage(i, (k ? WD - X - 60 : X + 60) - 40, y + 12, 80, 80), g.restore()));
+  g.fillStyle = '#fff'; g.textAlign = 'center'; font(64, 700); g.fillText(`${m.home.goals}–${m.away.goals}`, WD / 2, y + 74); font(32, 700); g.textAlign = 'left'; g.fillText(m.home.team, X + 116, y + 63, 270); g.textAlign = 'right'; g.fillText(m.away.team, WD - X - 116, y + 63, 270);
+  y += 104; g.textAlign = 'left'; g.fillStyle = '#16130f'; font(32, 700); y += 14; for (const l of wrap(a.lead, IN)) g.fillText(l, X, y += 42); y += 16; font(27); const room = Math.floor((H - 60 - y) / 37), body = wrap(a.paras[0] || '', IN); body.slice(0, room).forEach((l, i) => g.fillText(i === room - 1 && body.length > room ? l.replace(/\S+$/, '…') : l, X, y += 37));
+  c.toBlob(b => { const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = `nemzeti-kanape-${m.id}.png`; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 1e4); });
+}
+
 /* ---------- oldalak ---------- */
 const empty = () => D.all.length ? '<section class="card"><h1>Itt még nincs meccs</h1><p class="muted">Fent válassz másik párost, vagy vegyétek fel az elsőt.</p><a class="btn primary" href="#uj">Új meccs</a></section>' : `<section class="card"><h1>Még nincs meccs</h1><p class="muted">A meccs végén készíts képernyőképet az eredményről, az eseményekről, a statisztikákról és a játékosértékelésekről, aztán töltsd fel őket.</p><a class="btn primary" href="#uj">Első meccs felvétele</a></section>`;
 function filtered() {
@@ -788,7 +1252,7 @@ function ranking(ms) {
 }
 function everyone() {
   const ms = filtered(), goals = ms.reduce((n, m) => n + m.home.goals + m.away.goals, 0);
-  return `<div class="row between"><h1>Áttekintés</h1>${filterRow()}</div>${ranking(ms)}
+  return `<div class="row between"><h1>Áttekintés</h1>${filterRow()}</div>${beltStrip()}${ranking(ms)}
   <section class="card"><div class="tiles" style="margin-top:0"><div class="tile"><span class="muted small">Meccsek</span><b>${ms.length}</b></div><div class="tile"><span class="muted small">Összes gól</span><b>${goals}</b></div><div class="tile"><span class="muted small">Gól meccsenként</span><b>${fmt(ms.length ? goals / ms.length : null, 2)}</b></div></div></section>
   <section class="card"><h2>Legutóbbi meccsek</h2>${matchTable(ms.slice(-8))}</section>
   ${ms.length ? `<section class="card wide"><h2>Érdekességek</h2>${factList(facts(ms))}</section><div class="grid2">${D.names.map((n, u) => `<section class="card"><h2><i class="dot" style="background:var(--u${u})"></i>${esc(n)} érdekességei</h2>${personFacts(u, ms)}</section>`).join('')}</div>` : ''}`;
@@ -813,7 +1277,7 @@ function overview() {
   for (const m of ms) for (const s of SIDES) { const u = userOf(m, s), k = u + key(m[s].team), x = winner(m); if (!tm.has(k)) tm.set(k, { t: m[s].team, u, n: 0, w: 0, d: 0, l: 0, f: 0, a: 0 }); const r = tm.get(k); r.n++; x == null ? r.d++ : x === u ? r.w++ : r.l++; r.f += m[s].goals; r.a += m[other(s)].goals; }
   const tmRows = [...tm.values()].sort((a, b) => b.n - a.n || b.w - a.w).map(r => `<tr><td>${crest(r.t, 'sm')}${esc(r.t)}</td><td><i class="dot" style="background:var(--u${r.u})"></i>${N[r.u]}</td><td class="n">${r.n}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${r.f}–${r.a}</td><td class="n">${fmt(100 * r.w / r.n, 0)}%</td></tr>`).join('');
   const seg = [[w[0], 'var(--u0)'], [dr, 'var(--draw)'], [w[1], 'var(--u1)']].filter(x => x[0]).map(([v, c]) => `<i style="flex:${v};background:${c}"></i>`).join('');
-  return `${head}
+  return `${head}${beltStrip()}
   <section class="card"><div class="h2h"><div><i class="dot" style="background:var(--u0)"></i>${N[0]}<div class="big">${w[0]}</div><span class="muted small">győzelem</span></div>
   <div class="muted" style="text-align:center">${dr} döntetlen<br><span class="small">${ms.length} meccs</span></div><div><i class="dot" style="background:var(--u1)"></i>${N[1]}<div class="big">${w[1]}</div><span class="muted small">győzelem</span></div></div>
   <div class="seg" aria-hidden="true">${seg}</div>
@@ -879,7 +1343,7 @@ function match(id) {
   const scorers = s => { const g = new Map; evs.filter(e => e.type === 'goal' && e.side === s).forEach(e => { const n = (e.player || 'Ismeretlen') + (e.own_goal ? ' (öngól)' : ''); g.set(n, [...g.get(n) || [], (e.minute ? e.minute + '’' : 'perc nélkül') + (e.penalty ? ' (11-es)' : '')]); }); return [...g].map(([n, t]) => `<div>${esc(n)} <span class="muted">${esc(t.join(', '))}</span></div>`).join(''); };
   const shots = m.art?.shots, y = why(m);
   return `<div class="bg" aria-hidden="true" ${m.images[0] ? `style="background-image:url(/images/${m.art?.header || m.images[0]})"` : ''}></div>
-  <div class="row between"><span class="muted">${esc(date(m.played_at))}</span><div class="row">${m.images.length ? `<button data-reread="${m.id}">Képek újraolvasása</button>` : ''}<a class="btn" href="#szerkeszt/${m.id}">Szerkesztés</a><button class="danger" data-del="${m.id}">Törlés</button></div></div>
+  <div class="row between"><span class="muted">${esc(date(m.played_at))}</span><div class="row"><a class="btn" href="#ujsag/${m.id}">Újságcikk</a>${m.images.length ? `<button data-reread="${m.id}">Képek újraolvasása</button>` : ''}<a class="btn" href="#szerkeszt/${m.id}">Szerkesztés</a><button class="danger" data-del="${m.id}">Törlés</button></div></div>
   <section class="card hero"><div class="scoreline">${SIDES.map(s => `<div class="side">${crest(m[s].team, 'lg')}<div>${esc(m[s].team)}<div class="small muted"><i class="dot" style="background:var(--u${userOf(m, s)})"></i>${esc(m.who[s])}</div></div></div>`).join(`<div class="big">${m.home.goals} : ${m.away.goals}</div>`)}</div>${plRound == null ? '' : `<p class="small" style="text-align:center;margin:10px 0 0"><a href="#liga/${plRound + 1}" style="color:inherit">Premier League, ${plRound + 1}. forduló</a></p>`}
   <div class="scorers"><div>${scorers('home')}</div><div class="muted small">${m.home.pens != null ? `Tizenegyesekkel ${m.home.pens}–${m.away.pens}` : extraTime(m) ? 'Hosszabbítás után' : ''}</div><div>${scorers('away')}</div></div></section>
   ${y ? `<section class="card"><h2>Miért kapott ki ${esc(y.l)}?</h2><ul class="why">${y.t.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
@@ -1002,19 +1466,25 @@ document.addEventListener('input', e => {
     if (t.dataset.view === 'b') setView(view.a, v); else setView(v, v === view.b ? view.a : view.b);
     render(); $(`[data-view="${t.dataset.view}"]`)?.focus();
   }
+  else if (t.dataset.cup) { const k = t.dataset.cup; cupForm[k] = ['best', 'legs'].includes(k) ? +t.value : t.value; if (k !== 'name') { const y = scrollY; render(); scrollTo(0, y); $(`[data-cup="${k}"]`)?.focus(); } }
   else if (t.dataset.filter) { filter[t.dataset.filter] = t.value; const y = scrollY; render(); scrollTo(0, y); }
   else if (t.dataset.pf) { pf[t.dataset.pf] = t.value; $('#ptable').innerHTML = playerTable(); }
   else if (t.id === 'files') upload(t.files);
   else if (t.dataset.duel) { if (t.dataset.duel === 'mode') duel.mode = t.value; else { duel.t[t.dataset.duel] = t.value; duel.msg = ''; } $('#tipbox').innerHTML = tip(); }
   else if ('round' in t.dataset) location.hash = '#liga/' + t.value;
+  else if ('issue' in t.dataset) location.hash = '#ujsag/e' + t.value;
   else if ('evening' in t.dataset) location.hash = '#este/' + t.value;
   else if (t.id === 'auto') api('PUT', '/api/auto', { on: t.checked }).then(() => { D.auto = t.checked; toast('Elmentve.'); }, x => { t.checked = !t.checked; toast(x.message); });
 });
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,tr.click,a'); if (!t || t.tagName === 'A') return;
   const d = t.dataset;
+  if (await cupClick(t, d)) return;
   if (d.sort) { if (pf.sort === d.sort) pf.dir *= -1; else { pf.sort = d.sort; pf.dir = ['name', 'team', 'user'].includes(d.sort) ? 1 : -1; } $('#ptable').innerHTML = playerTable(); $(`[data-sort="${d.sort}"]`).focus(); }
   else if ('trophy' in d) { trophyPick(d.trophy === '' ? null : +d.trophy); const y = scrollY; render(); scrollTo(0, y); $(`[data-trophy="${d.trophy}"]`)?.focus(); }
+  else if ('sound' in d) { sound = !sound; t.textContent = sound ? 'Hang ki' : 'Hang be'; try { localStorage.setItem('fc-sound', sound ? '1' : '0'); } catch { /* csak eddig a betöltésig él */ } if (sound) jingle(1); }
+  else if (d.live) playLive(+d.live);
+  else if (d.poster) { t.disabled = true; poster(+d.poster).catch(x => toast('Nem sikerült a kép: ' + x.message)).finally(() => t.disabled = false); }
   else if (d.player) togglePlayer(t);
   else if (d.who) { setView(+d.who, null); render(); scrollTo(0, 0); }
   else if (d.unperson) { if (confirm(`Törlöd ${nameOf(+d.unperson)} nevét a listából?`)) try { await api('DELETE', '/api/players/' + d.unperson); await load(); render(); toast('Törölve.'); } catch (x) { toast(x.message); } }
@@ -1064,11 +1534,12 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.matches('tr[data-player]')) togglePlayer(e.target); else if (e.target.matches('tr[data-who]')) e.target.click(); });
 document.addEventListener('submit', async e => {
+  if (e.target.matches('.party form')) return; // a párbeszédablak magát zárja
   e.preventDefault(); const b = $('button.primary', e.target); b.disabled = true;
   try {
     const who = e.target.dataset.person;
     if (who != null) { await api(who ? 'PUT' : 'POST', '/api/players' + (who && '/' + who), { name: e.target.elements.name.value }); await load(); render(); toast(who ? 'Név elmentve.' : 'Játékos hozzáadva.'); }
-    else { const r = await api(draft.id ? 'PUT' : 'POST', '/api/matches' + (draft.id ? '/' + draft.id : ''), draft); draft = null; dirty = false; await load(); pollWatch(); location.hash = '#meccs/' + r.id; toast('Meccs elmentve.'); }
+    else { const r = await api(draft.id ? 'PUT' : 'POST', '/api/matches' + (draft.id ? '/' + draft.id : ''), draft), fresh = !draft.id; draft = null; dirty = false; await load(); pollWatch(); location.hash = '#meccs/' + r.id; toast('Meccs elmentve.'); if (fresh) celebrate(r.id); }
   } catch (x) { toast(x.message); }
   b.disabled = false;
 });
@@ -1088,8 +1559,8 @@ function render() {
     if (!m) main.innerHTML = match(id); else { if (draft?.id !== m.id) { draft = structuredClone(m); dirty = false; } main.innerHTML = form(); }
   } else {
     if (draft?.id) { draft = null; dirty = false; } // félbehagyott szerkesztés eldobása; az új meccs vázlata megmarad
-    const pair = (title, f) => () => D.everyone ? pairOnly(title) : f(), bar = ['meccs', 'beallitasok', 'trofeak'].includes(page) ? '' : viewBar(page in { liga: 1, parbaj: 1, este: 1, jatekosok: 1, meccsek: 1 } ? page : 'attekintes');
-    main.innerHTML = bar + ({ liga: pair('Bajnokság', () => leaguePage(id)), parbaj: () => D.everyone ? eloPage() : duelPage(), trofeak: trophyPage, este: pair('Esti összefoglaló', () => eveningPage(id)), jatekosok: players, meccsek: matches, meccs: () => match(id), beallitasok: settings }[page] || overview)();
+    const pair = (title, f) => () => D.everyone ? pairOnly(title) : f(), bar = ['meccs', 'beallitasok', 'trofeak', 'ov', 'kupa', 'ujsag'].includes(page) ? '' : viewBar(page in { liga: 1, parbaj: 1, este: 1, jatekosok: 1, meccsek: 1 } ? page : 'attekintes');
+    main.innerHTML = bar + ({ liga: pair('Bajnokság', () => leaguePage(id)), parbaj: () => D.everyone ? eloPage() : duelPage(), trofeak: trophyPage, ov: () => beltPage(id), kupa: () => cupPage(id), ujsag: () => newsPage(id), este: pair('Esti összefoglaló', () => eveningPage(id)), jatekosok: players, meccsek: matches, meccs: () => match(id), beallitasok: settings }[page] || overview)();
   }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });

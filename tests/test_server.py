@@ -182,6 +182,25 @@ class Http(unittest.TestCase):
         self.assertGreater(self.call("POST", "/api/players", {"name": "Negyedik"})[1]["id"], pid)
         self.call("DELETE", f"/api/players/{pid + 1}")
 
+    def test_cups(self):
+        ids = [0, 1] + [self.call("POST", "/api/players", {"name": n})[1]["id"] for n in ("Kupás", "Kupátlan")]
+        cup = {"name": "Kupa", "format": "final", "start": "2026-12-30T20:00", "players": ids[:3], "legs": 2, "teams": ["A", "B", "C"]}
+        bad = [{"name": ""}, {"format": "x"}, {"start": "ma"}, {"players": [0, 1]}, {"players": [0, 1, 1]}, {"players": [0, 1, 999]},
+               {"players": "012"}, {"legs": 3}, {"teams": ["A"]}, {"format": "series", "players": [0, 1], "teams": [["A", "B"]]},
+               {"format": "series", "players": [0, 1], "teams": ["A", "B", "C"]}]
+        for b in bad:
+            with self.subTest(b=b):
+                self.assertEqual(self.call("POST", "/api/cups", {**cup, **b})[0], 400)
+        status, r = self.call("POST", "/api/cups", cup)
+        saved = self.call("GET", "/api/data")[1]["cups"]
+        self.assertEqual((status, saved), (201, [{**cup, "best": 3, "skip": [], "id": r["id"]}]))
+        self.assertEqual(self.call("PUT", f"/api/cups/{r['id']}", {**saved[0], "skip": [7, 7, "x"]})[0], 200)
+        self.assertEqual(self.call("GET", "/api/data")[1]["cups"][0]["skip"], [7])
+        self.assertEqual(self.call("DELETE", f"/api/players/{ids[2]}")[0], 400)   # kupában szerepel
+        self.assertEqual(self.call("DELETE", f"/api/players/{ids[3]}")[0], 200)
+        self.assertEqual([self.call("DELETE", f"/api/cups/{r['id']}")[0] for _ in range(2)], [200, 404])
+        self.assertEqual(self.call("DELETE", f"/api/players/{ids[2]}")[0], 200)
+
     def test_auto_draft(self):
         real, calls = server.extract, []
         match_ = {"home": {"team": "A", "goals": 2}, "away": {"team": "B", "goals": None}}

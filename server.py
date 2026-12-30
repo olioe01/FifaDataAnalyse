@@ -77,7 +77,7 @@ def init():
         con.execute("CREATE TABLE IF NOT EXISTS matches(id INTEGER PRIMARY KEY, played_at TEXT NOT NULL, data TEXT NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS captures(name TEXT PRIMARY KEY, at REAL NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-
+        con.execute("CREATE TABLE IF NOT EXISTS cups(id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY, images TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL)")
         con.execute("DELETE FROM drafts WHERE status='running'")  # leállításkor félbemaradt
         con.execute("INSERT OR IGNORE INTO settings VALUES('auto','1')")
@@ -131,9 +131,10 @@ def load_all():
                    for r in con.execute("SELECT * FROM matches ORDER BY played_at, id")]
         s = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings")}
         players = [dict(r) for r in con.execute("SELECT id, name FROM players ORDER BY id")]
+        cups = [{**json.loads(r["data"]), "id": r["id"]} for r in con.execute("SELECT * FROM cups ORDER BY id")]
     for m in matches:
         m["away_user"] = away_user(m)
-    return {"matches": matches, "auto": s.get("auto") == "1", "players": players,
+    return {"matches": matches, "auto": s.get("auto") == "1", "players": players, "cups": cups,
             "teamStats": TEAM_STATS, "extraStats": list(EXTRA_STATS.values()), "playerStats": PLAYER_STATS}
 
 
@@ -262,6 +263,43 @@ def clean_match(m):
     out["stats"] = [s for s in out["stats"] if s["home"] is not None or s["away"] is not None]
     out["images"] = [i for i in m.get("images") or [] if isinstance(i, str) and IMG_RE.match(i)]
     return when, out
+
+
+CUP_FORMATS = {"series": (2, 2), "league": (3, 8), "final": (3, 8), "ko": (3, 8)}  # a résztvevők száma
+
+
+def clean_cup(con, c):
+    """Csak a sorsolást tárolja. Az eredményeket az oldal a kezdés utáni meccsekből számolja."""
+    try:
+        start = datetime.fromisoformat(text(c.get("start"))).strftime("%Y-%m-%dT%H:%M")
+    except ValueError:
+        raise Bad("Hibás dátum")
+    name, fmt, players = text(c.get("name"), 40), c.get("format"), c.get("players")
+    if not name:
+        raise Bad("Adj nevet a kupának")
+    if fmt not in CUP_FORMATS:
+        raise Bad("Ismeretlen lebonyolítás")
+    if not isinstance(players, list) or any(type(p) is not int for p in players) or len(set(players)) != len(players):
+        raise Bad("Hibás résztvevők")
+    lo, hi = CUP_FORMATS[fmt]
+    if not lo <= len(players) <= hi:
+        raise Bad(f"Ehhez a lebonyolításhoz {lo} ember kell" if lo == hi else f"Ehhez a lebonyolításhoz {lo}–{hi} ember kell")
+    if not set(players) <= {r["id"] for r in con.execute("SELECT id FROM players")}:
+        raise Bad("Nincs ilyen játékos, frissítsd az oldalt")
+    best, legs = c.get("best", 3), c.get("legs", 1)
+    if best not in (3, 5, 7) or legs not in (1, 2):
+        raise Bad("Hibás meccsszám")
+    # párharcnál meccsenként egy csapatpár, különben emberenként egy csapat; üres lista: szabad választás
+    teams = c.get("teams") or []
+    pair = fmt == "series"
+    if not isinstance(teams, list) or len(teams) not in (0, best if pair else len(players)):
+        raise Bad("Hibás csapatok")
+    if pair and any(not isinstance(t, list) or len(t) != 2 for t in teams):
+        raise Bad("Hibás csapatok")
+    return {"name": name, "format": fmt, "start": start, "players": players, "best": best, "legs": legs,
+            "teams": [[text(x) for x in t] for t in teams] if pair else [text(t) for t in teams],
+            "skip": sorted({i for i in c.get("skip") or [] if type(i) is int})}
+
 
 
 # ---------- képfelismerés ----------
@@ -723,12 +761,30 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Akinek van mentett meccse, az nem törölhető")
             if method == "DELETE" and len(data["players"]) <= 2:
                 raise Bad("Legalább két játékos kell")
+            if method == "DELETE" and any(pid in c["players"] for c in data["cups"]):
+                raise Bad("Aki kupában szerepel, az nem törölhető")
             with closing(db()) as con, con:
                 if method == "PUT":
                     con.execute("UPDATE players SET name=? WHERE id=?", (player_name(con, self.body().get("name"), pid), pid))
                 else:
                     con.execute("DELETE FROM players WHERE id=?", (pid,))
             return self.reply(200, {"id": pid})
+        if (method, path) == ("POST", "/api/cups"):
+            with closing(db()) as con, con:
+                cup = clean_cup(con, self.body())
+                cid = con.execute("INSERT INTO cups(data) VALUES(?)", (json.dumps(cup, ensure_ascii=False),)).lastrowid
+            return self.reply(201, {"id": cid})
+        hit = re.fullmatch(r"/api/cups/(\d{1,15})", path)
+        if hit and method in ("PUT", "DELETE"):
+            cid = int(hit[1])
+            with closing(db()) as con, con:
+                if not con.execute("SELECT 1 FROM cups WHERE id=?", (cid,)).fetchone():
+                    return self.reply(404, {"error": "Nincs ilyen kupa"})
+                if method == "PUT":
+                    con.execute("UPDATE cups SET data=? WHERE id=?", (json.dumps(clean_cup(con, self.body()), ensure_ascii=False), cid))
+                else:
+                    con.execute("DELETE FROM cups WHERE id=?", (cid,))
+            return self.reply(200, {"id": cid})
         if (method, path) == ("POST", "/api/matches"):
             when, m = clean_match(self.body())
             with closing(db()) as con, con:
