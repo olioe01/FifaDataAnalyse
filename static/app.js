@@ -571,6 +571,30 @@ const PIX = {
   vase: '..bbbbbb../...bbbb.../...cbbc.../..bbbbbb../.bcbccbcb./.bbcbbcbb./.bcbccbcb./..bbbbbb../...bbbb.../..bbbbbb..',
   oops: '........../..yyyyyy../.yyyyyyyy./.ykkyykky./.yyyyyyyy./.yyyyyyyy./.yyykkyyy./.yykyykyy./..yyyyyy../..........',
   offside: 'ryryr...../yryry...../ryryr...../yryry...../a........./a........./a........./a........./a........./a.........',
+  thousand: '........../g.yy.yy.yy/g.yy.yy.yy/g.yy.yy.yy/g.yy.yy.yy/g.yy.yy.yy/........../.yyyyyyyy./..oooooo../..........',
+  house: '....rr..../...rrrr.../..rrrrrr../.rrrrrrrr./rrrrrrrrrr/.wwwwwwww./.wbbwwbbw./.wbbwwbbw./.wwwnnwww./.wwwnnwww.',
+  throne: '.y......y./.yyyyyyyy./.yrrrrrry./.yrrrrrry./.yrrrrrry./yyrrrrrryy/yrrrrrrrry/yyyyyyyyyy/.yy....yy./.yy....yy.',
+  bunker: '........../....g...../....g...../...GGGG.../.GGGGGGGG./GGGGGGGGGG/GkkkGGkkkG/GGGGGGGGGG/GGGGGGGGGG/nnnnnnnnnn',
+  hats: '...pppp.../...pppp.../...yyyy.../..pppppp../...bbbb.../...yyyy.../..bbbbbb../...rrrr.../...yyyy.../.rrrrrrrr.',
+  statue: '....yy..../....yy..../..yyyyyy../.y.yyyy.y./...yyyy.../...y..y.../...y..y.../..aaaaaa../.aaaaaaaa./aaaaaaaaaa',
+  lion: '..oooooo../.oooooooo./ooyyyyyyoo/ooykyykyoo/ooyyyyyyoo/ooyynnyyoo/ooywwwwyoo/.ooyyyyoo./..oooooo../...oooo...',
+  list: '.wwwwwwww./.wgwkkkkw./.wwwwwwww./.wgwkkkkw./.wwwwwwww./.wgwkkkkw./.wwwwwwww./.wgwkkkkw./.wwwwwwww./..........',
+  plane: '....ww..../....ww..../....ww..../...wwww.../.wwwwwwww./wwwwwwwwww/ww..ww..ww/....ww..../...wwww.../...r..r...',
+  chess: '..w.ww.w../..wwwwww../..wwwwww../...wwww.../...wwww.../...wwww.../...wwww.../..wwwwww../.wwwwwwww./.aaaaaaaa.',
+  diamond: '........../..cccccc../.cwwccccc./cwwccccccc/cccccccccc/.cccccccb./..ccccbb../...ccbb.../....cb..../..........',
+  sunrise: '....y...../.y..y..y../..y...y.../...yyy..../..yyyyy.../yyyyyyyyy./oooooooooo/bbbbbbbbbb/bcbbccbbcb/bbbbbbbbbb',
+  safe: 'aaaaaaaaaa/adddddddda/addyyydaaa/adydydydda/adyyyyydda/adydydydda/addyyydaaa/adddddddda/aaaaaaaaaa/.kk....kk.',
+  columns: '....ww..../..wwwwww../wwwwwwwwww/.aaaaaaaa./.ww.ww.ww./.ww.ww.ww./.ww.ww.ww./.ww.ww.ww./aaaaaaaaaa/wwwwwwwwww',
+  ufo: '...cccc.../..cwcccc../..cccccc../.aaaaaaaa./arayagabaa/.aaaaaaaa./...g..g.../..g.gg.g../..g....g../.g..gg..g.',
+  zombie: '..GGGGGG../.GgggggGG./.gggggggg./.grrggkkg./.gggggggg./.ggGGgggg./.gkwkwkwg./.gggggggg./..gggggg../..bb..bb..',
+  mountain: '....r...../....rr..../....a...../...www..../...wwww.../..wwaaww../..aaaaaa../.aaaadaaa./aaadaaadaa/dddddddddd',
+  twocards: '........../.RRRR...../.RRRRrrrr./.RRRRrrrr./.RRRRrrrr./.RRRRrrrr./.RRRRrrrr./.....rrrr./.....rrrr./..........',
+  bullet: '....oo..../...oooo.../...oooo.../..oooooo../..yyyyyy../..ywyyyy../..ywyyyy../..ywyyyy../..yyyyyy../..nnnnnn..',
+  scalpel: '.......ww./......www./.....www../....www.../....ww..../...aa...../..aa....../.aa......./aa......../a.......r.',
+  stars: '..y....y../.yyy..yyy./..y....y../....yy..../....yy..../..yyyyyy../...yyyy.../..yy..yy../.y......y./yyy....yyy',
+  crazy: '.g.g..g.g./..gggggg../.ssssssss./.swwsswws./.swkssrws./.swwsswws./.ssssssss./.skwkwkws./..ssssss../...ssss...',
+  platinum: 'ccwwwwwwcc/c.wwwwww.c/c.wwyyww.c/c.wyyyyw.c/.cwwyywwc./...wwww.../....cc..../....cc..../..wwwwww../..cccccc..',
+  sixseven: '........../.ccc.yyyyy/c........y/c.......y./cccc...y../c..c..y.../c..c..y.../.cc...y.../........../..........',
 };
 const TROPHY_PIX = { 'Első vér': 'drop', 'Sorozatgyilkos': 'fire', 'Megállíthatatlan': 'rocket', 'Fal': 'wall', 'Betonvédelem': 'shield', 'Gólzápor': 'rain', 'Megalázás': 'crown', 'Mesterhármas': 'hat', 'Gólgyáros': 'factory', 'Feltámadás': 'phoenix', 'Az utolsó percben': 'clock', 'Maratonista': 'shoe', 'Dávid': 'sling', 'Filléres csapat': 'coin', 'Rablás': 'mask', 'Úriember': 'bow', 'Szent': 'halo', 'Tiki-taka': 'passes', 'Csavarmester': 'curve', 'Távoli bomba': 'bomb', 'Világjáró': 'globe',
   'Százas klub': 'hundred', 'Kézilabda': 'hand', 'Bemelegítés minek?': 'egg', 'Még le se ült': 'chair', 'Hagyjál másnak is': 'pig', 'Magánszám': 'mic', 'Mindenki sorra kerül': 'team', 'Rossz helyen áll, jó helyre lő': 'arrows', 'Eltévedt kapus': 'glove', 'Kobakkal': 'head', 'Pimasz': 'chip', 'Le se tette': 'bolt', 'Hálószaggató': 'net', 'Ezt gyakoroltuk': 'book', 'Hidegvér': 'ice', 'Köszi, tesó': 'gift',
@@ -578,7 +602,8 @@ const TROPHY_PIX = { 'Első vér': 'drop', 'Sorozatgyilkos': 'fire', 'Megállít
   'Buszsofőr': 'bus', 'Az én labdám': 'ball', 'Spórolós': 'piggy', 'Mesterlövész': 'target', 'Polip': 'octo', 'Zsebtolvaj': 'bag', 'Minek passzolni?': 'ban', 'Forró krumpli': 'potato', 'Szögletkirály': 'flag',
   'Tízes': 'star', 'Postás': 'mail', 'Aranycsere': 'swap', 'Bolhapiaci Messi': 'tag', 'Házi kedvenc': 'paw', 'Három tüdő': 'lungs',
   'Hentes': 'cleaver', 'Tízen is elég': 'redcard', 'Kártyagyűjtő': 'cards', 'Bokavadász': 'boot', 'Fél lábbal is': 'plaster',
-  'Edzőváltás': 'suit', 'Kontroller a falon': 'pad', 'Biztos lemerült': 'battery', 'Már ünnepeltem': 'party', 'A script volt': 'code', 'Góliát': 'giant', 'Hősi halál': 'grave', 'Kapu? Milyen kapu?': 'goal', 'Átjáróház': 'door', 'Drága díszlet': 'vase', 'Rossz kapu': 'oops', 'Partjelző barátja': 'offside' };
+  'Edzőváltás': 'suit', 'Kontroller a falon': 'pad', 'Biztos lemerült': 'battery', 'Már ünnepeltem': 'party', 'A script volt': 'code', 'Góliát': 'giant', 'Hősi halál': 'grave', 'Kapu? Milyen kapu?': 'goal', 'Átjáróház': 'door', 'Drága díszlet': 'vase', 'Rossz kapu': 'oops', 'Partjelző barátja': 'offside',
+  'Ezer gól': 'thousand', 'Családi vállalkozás': 'house', 'Trónfosztó': 'throne', 'Bunker': 'bunker', 'Kalaposmester': 'hats', 'Klublegenda': 'statue', 'Az egész liga': 'lion', 'Mindenkit megvertem': 'list', 'Világutazó': 'plane', 'Nagymester': 'chess', 'Legyőzhetetlen': 'diamond', 'Tökéletes este': 'sunrise', 'Áthatolhatatlan': 'safe', 'Történelmi': 'columns', 'Nem evilági': 'ufo', 'Halottaiból': 'zombie', 'Lehetetlen küldetés': 'mountain', 'Nyolc ember': 'twocards', 'Six seven': 'sixseven', 'Egy golyó': 'bullet', 'Sebészi pontosság': 'scalpel', 'Csillagos tizenegy': 'stars', 'Őrült kapus': 'crazy', 'Platina': 'platinum' };
 function pixel(name, on) { // on: valaki már megszerezte; különben szürke
   const rows = (PIX[TROPHY_PIX[name]] || PIX.star).split('/'); let s = '';
   rows.forEach((r, y) => { for (const m of r.matchAll(/([a-zA-Z])\1*/g)) s += `<rect x="${m.index}" y="${y}" width="${m[0].length}" height="1" fill="${PIX_COL[m[1]]}"/>`; });
@@ -598,6 +623,8 @@ function trophies(u) {
   const tally = (ms, f) => { const c = new Map; for (const m of ms) for (const g of mine(m)) { const k = key(g.name) + '|' + key(m[me(m)].team); c.set(k, (c.get(k) || 0) + f(g)); } return c.values(); };
   const lead = (m, a, b) => Math.max(0, ...(flow(m) || []).map(f => f[a] - f[b]));
   const after = f => ms => ms.filter((m, i) => i && f(m, ms[i - 1])).length;
+  const plWins = (ms, side) => new Set(ms.filter(won).map(m => plClub(m[side(m)].team)).filter(c => c != null)).size;
+  let rated; const rating = () => rated ||= new Map(eloAll().log.map(z => [z.m.id, z.e.get(u)]));
   const list = [
     'Alapok',
     ['Első vér', 'Nyerj egy meccset', 1, count(won)], ['Sorozatgyilkos', 'Nyerj 3 meccset zsinórban', 3, streak(won)], ['Megállíthatatlan', 'Nyerj 10 meccset zsinórban', 10, streak(won)],
@@ -624,6 +651,7 @@ function trophies(u) {
     ['Hajszálon', 'Nyerj 5 meccset egyetlen góllal', 5, count(m => won(m) && gf(m) - ga(m) === 1)], ['Tűzoltó', 'Nyerj kétgólos hátrányból', 1, count(m => won(m) && lead(m, op(m), me(m)) >= 2)],
     ['Ünneprontó', 'Szakítsd meg a másik legalább 3 meccses győzelmi sorozatát', 1, count(m => won(m) && foeRun(m))],
     ['Na most figyelj', 'Nyerj rögtön egy legalább 4 gólos vereség után', 1, after((m, prev) => won(m) && ga(prev) - gf(prev) >= 4)], ['Kesztyűs kéz', 'Nyerj tizenegyespárbajt', 1, count(m => won(m) && m.home.pens != null)],
+    ['Six seven', '6–7 vagy 7–6 legyen a végeredmény, mindketten megkapjátok', 1, count(m => Math.min(gf(m), ga(m)) === 6 && Math.max(gf(m), ga(m)) === 7)],
     ['Békegalamb', 'Játsszatok döntetlent', 1, count(m => winner(m) == null)], ['Bérletes', 'Játssz 10 meccset egy este', 10, most(ms => evenings(ms).map(e => e.length))], ['Menj haza', 'Nyerj 7 meccset egy este', 7, most(ms => evenings(ms).map(e => e.filter(won).length))],
     ['Holnap meló', 'Nyerj este 11 után', 1, count(m => won(m) && (h => h >= 23 || h < 5)(new Date(m.played_at).getHours()))], ['Nincs jobb dolgunk', 'Játssz 100 meccset', 100, ms => ms.length],
     'Taktika',
@@ -638,6 +666,19 @@ function trophies(u) {
     'Durvulás',
     ['Hentes', '5 sárga lap egy meccsen', 1, count(m => cardCount(m, me(m), 'yellow') >= 5)], ['Tízen is elég', 'Nyerj piros lappal', 1, count(m => won(m) && cardCount(m, me(m), 'red'))], ['Kártyagyűjtő', 'Gyűjts össze 50 sárga lapot', 50, sum(m => cardCount(m, me(m), 'yellow'))],
     ['Bokavadász', '7 szabálytalanság egy meccsen', 1, count(m => x(m, 'Szabálytalanságok') >= 7)], ['Fél lábbal is', 'Nyerj úgy, hogy megsérült egy játékosod', 1, count(m => won(m) && evs(m, me(m), 'injury').length)],
+    'Legendás',
+    ['Ezer gól', 'Lőj összesen 1000 gólt', 1000, sum(gf)], ['Családi vállalkozás', 'Játssz 1000 meccset', 1000, ms => ms.length], ['Trónfosztó', 'Nyerj 250 meccset', 250, count(won)],
+    ['Bunker', '50 meccs kapott gól nélkül', 50, count(m => ga(m) === 0)], ['Kalaposmester', 'Szerezz mesterhármast 100 meccsen', 100, count(hat)],
+    ['Klublegenda', 'Egy játékosod lőjön összesen 100 gólt ugyanabban a csapatban', 100, ms => Math.max(0, ...tally(ms, g => g.goals))],
+    ['Az egész liga', 'Nyerj mind a 20 Premier League-csapattal', 20, ms => plWins(ms, me)], ['Mindenkit megvertem', 'Győzd le mind a 20 Premier League-csapatot', 20, ms => plWins(ms, op)],
+    ['Világutazó', 'Nyerj 50 különböző csapattal', 50, ms => new Set(ms.filter(won).map(m => key(m[me(m)].team))).size],
+    ['Nagymester', 'Érd el az 1500 Élő-pontot', 1500, ms => Math.floor(Math.max(0, ...ms.map(m => rating().get(m.id))))],
+    ['Legyőzhetetlen', 'Nyerj 30 meccset zsinórban', 30, streak(won)], ['Tökéletes este', 'Nyerj 15 meccset zsinórban egyetlen este', 15, most(ms => evenings(ms).map(streak(won)))],
+    ['Áthatolhatatlan', '5 meccs zsinórban kapott gól nélkül', 5, streak(m => ga(m) === 0)], ['Történelmi', 'Nyerj legalább 12 góllal', 1, count(m => gf(m) - ga(m) >= 12)],
+    ['Nem evilági', 'Egy játékosod lőjön 10 gólt egy meccsen', 1, some(g => g.goals >= 10)], ['Halottaiból', 'Nyerj négygólos hátrányból', 1, count(m => won(m) && lead(m, op(m), me(m)) >= 4)],
+    ['Lehetetlen küldetés', 'Verj meg egy legalább 12 OVR-rel erősebb csapatot', 1, count(m => won(m) && gapOf(m)?.gap <= -12)], ['Nyolc ember', 'Nyerj három piros lappal', 1, count(m => won(m) && cardCount(m, me(m), 'red') >= 3)],
+    ['Egy golyó', 'Nyerj egyetlen lövéssel', 1, count(m => won(m) && x(m, 'Lövések') === 1)], ['Sebészi pontosság', '97% passzpontosság legalább 100 passzból', 1, count(m => x(m, 'Passzpontosság %') >= 97 && x(m, 'Passzok') >= 100)],
+    ['Csillagos tizenegy', '8 játékosod kapjon legalább 9-es értékelést egy meccsen', 1, count(m => mine(m).filter(g => g.rating >= 9).length >= 8)], ['Őrült kapus', 'Lőj mesterhármast a kapusoddal', 1, some(g => g.goals >= 3 && g.pos === 'GK')],
     'Szégyenfal',
     ['Edzőváltás', 'Kapj ki legalább 5 góllal', 1, count(m => ga(m) - gf(m) >= 5)], ['Kontroller a falon', 'Kapj ki legalább 7 góllal', 1, count(m => ga(m) - gf(m) >= 7)], ['Biztos lemerült', 'Kapj ki 5 meccsen zsinórban', 5, streak(lost)],
     ['Már ünnepeltem', 'Kapj ki kétgólos előnyből', 1, count(m => lost(m) && lead(m, me(m), op(m)) >= 2)], ['A script volt', 'Kapj ki legalább 0,5-del több xG-vel', 1, count(m => lost(m) && has(m, XG) && stat(m, op(m), XG) != null && x(m, XG) - stat(m, op(m), XG) >= .5)],
@@ -645,7 +686,11 @@ function trophies(u) {
     ['Átjáróház', 'Kapj összesen 100 gólt', 100, sum(ga)], ['Drága díszlet', 'Egy legalább 85-ös OVR játékosod kapjon 6 alatti értékelést', 1, some(g => g.ovr >= 85 && g.rating != null && g.rating < 6)],
     ['Rossz kapu', 'Lőj öngólt', 1, count(m => evs(m, op(m), 'goal').some(e => e.own_goal))], ['Partjelző barátja', '4 les egy meccsen', 1, count(m => x(m, 'Lesek') >= 4)]];
   let cat = '';
-  return list.flatMap(row => { if (typeof row === 'string') { cat = row; return []; } const [name, desc, goal, f] = row, have = f(all); let when = null; if (have >= goal) when = all.find((m, i) => f(all.slice(0, i + 1)) >= goal); return { cat, name, desc, goal, have: Math.min(have, goal), when }; });
+  const out = list.flatMap(row => { if (typeof row === 'string') { cat = row; return []; } const [name, desc, goal, f] = row, have = f(all); let when = null; if (have >= goal) when = all.find((m, i) => f(all.slice(0, i + 1)) >= goal); return { cat, name, desc, goal, have: Math.min(have, goal), when }; });
+  // a legvégső: minden más, a Szégyenfal nélkül
+  const rest = out.filter(z => z.cat !== 'Szégyenfal'), got = rest.filter(z => z.when), end = rest.findLastIndex(z => z.cat === 'Legendás');
+  out.splice(out.indexOf(rest[end]) + 1, 0, { cat: 'Legendás', name: 'Platina', desc: 'Szerezd meg az összes többi trófeát, a Szégyenfalat nem számítva', goal: rest.length, have: got.length, when: got.length === rest.length ? all.find(m => m.id === got.reduce((a, b) => all.indexOf(b.when) > all.indexOf(a) ? b.when : a, got[0].when).id) : null });
+  return out;
 }
 let trophyHidden = []; // akiket kikapcsoltál; az új játékos így magától megjelenik
 try { trophyHidden = JSON.parse(localStorage.getItem('fc-trophies')) || []; } catch { /* privát ablakban nincs tároló */ }
