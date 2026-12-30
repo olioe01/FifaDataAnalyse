@@ -31,15 +31,16 @@ async function load() {
 
 /* ---------- képek a képernyőképekből ---------- */
 // Kivágási helyek 1920x1080-as képen. Az Events fül négy sorhelye (h1-h4, a1-a4) fix, ha épp nem görög.
-const CUT = { face: [162, 188, 96, 126], home: [786, 40, 76, 76], away: [1058, 40, 76, 76], thumb: [0, 0, 1920, 1080] };
+const CUT = { face: [162, 188, 96, 126], homecrest: [778, 32, 92, 92], awaycrest: [1050, 32, 92, 92], thumb: [0, 0, 1920, 1080] };
 [0, 1, 2, 3].forEach(i => { CUT['h' + (i + 1)] = [778, 350 + i * 150, 68, 75]; CUT['a' + (i + 1)] = [1073, 350 + i * 150, 68, 75]; });
 const HEAT = [740, 297, 458, 612], SHOTS = { home: [131, 530, 436, 293], away: [1351, 530, 436, 293] };
 let faces = new Map, crests = new Map;
+const badArt = new Set; // fejlécnek jelölt képek, amelyeken nincs is fejléc
 const fkey = (name, team) => key(name) + '|' + key(team);
 function indexArt() { // a legfrissebb meccs képe számít; a kártya szebb, mint az Events fül kis képe
   faces = new Map; crests = new Map;
   for (const m of D.matches) for (const s of SIDES) {
-    if (m.art?.header) crests.set(key(m[s].team), m.art.header + '-' + s);
+    if (m.art?.header) { const k = key(m[s].team); crests.set(k, [`${m.art.header}-${s}crest`, ...crests.get(k) || []]); }
     for (const p of m[s].players) {
       const k = fkey(p.name, m[s].team), old = faces.get(k) || {};
       faces.set(k, { src: p.face && (p.card || !old.card) ? p.face : old.src, card: p.card || old.card, ovr: p.ovr ?? old.ovr, full: p.full || old.full });
@@ -49,7 +50,8 @@ function indexArt() { // a legfrissebb meccs képe számít; a kártya szebb, mi
 const faceOf = (name, team) => faces.get(fkey(name || '', team || '')) || {};
 const initials = n => (n || '?').split(/[\s.]+/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase();
 const face = (name, team, cls = '') => { const f = faceOf(name, team); return `<span class="face ${cls}" title="${esc(f.full || name)}"><b>${esc(initials(name))}</b>${f.src ? `<img class="art" src="/art/${f.src}" alt="">` : ''}</span>`; };
-const crest = (team, cls = '') => { const c = crests.get(key(team)); return `<span class="crest ${cls}">${c ? `<img class="art" src="/art/${c}" alt="">` : ''}</span>`; };
+const crestSrc = team => (crests.get(key(team)) || []).find(c => !badArt.has('/art/' + c)); // a legfrissebb jó kép
+const crest = (team, cls = '') => { const c = crestSrc(team); return `<span class="crest ${cls}">${c ? `<img class="art" data-crest="${esc(team)}" src="/art/${c}" alt="">` : ''}</span>`; };
 // Kivágás CSS-sel, külön fájl nélkül (nagyobb ábrákhoz)
 const cut = (img, [x, y, w, h], label) => `<div class="cut" role="img" aria-label="${esc(label)}" style="aspect-ratio:${w}/${h};background-image:url(/images/${img});background-size:${192000 / w}% ${108000 / h}%;background-position:${100 * x / (1920 - w)}% ${100 * y / (1080 - h)}%"></div>`;
 const grade = r => r == null ? 'none' : r > 8 ? 'top' : r > 7 ? 'good' : r > 6 ? 'mid' : r > 5 ? 'low' : 'bad';
@@ -72,9 +74,16 @@ async function makeArt(path) {
     if (lum(13, 20) < lum(2, 8) + 25 || lum(80, 87) < lum(92, 98) + 25) throw Error('elcsúszott sor');
     c.width = Math.round(w * z); c.height = Math.round(h * z);
   }
+  if (kind.endsWith('crest')) { // a Match Facts fejléce alatt végig vékony világos vonal fut; ha nincs meg, ez nem fejléc
+    c.width = 120; c.height = 7; g.drawImage(i, (x + w / 2 - 60) * k, 124 * k, 120 * k, 7 * k, 0, 0, 120, 7);
+    const d = g.getImageData(0, 0, 120, 7).data, lum = (q, r) => { const j = (r * 120 + q) * 4; return d[j] + d[j + 1] + d[j + 2]; };
+    let n = 0; for (let q = 0; q < 120; q++) if (lum(q, 3) > Math.max(lum(q, 0), lum(q, 6)) + 9) n++;
+    if (n < 90) { badArt.add(path); throw Error('nincs fejléc'); }
+    c.width = Math.round(w * z); c.height = Math.round(h * z);
+  }
   if (kind === 'thumb') g.drawImage(i, 0, 0, c.width, c.height); else g.drawImage(i, x * k, y * k, w * k, h * k, 0, 0, c.width, c.height);
   const url = c.toDataURL('image/jpeg', .9);
-  await api('PUT', path, { image: url.split(',')[1] });
+  await api('PUT', path, { image: url.split(',')[1] }).catch(() => 0); // ha nem sikerül eltenni, most akkor is látszik
   return url;
 }
 const made = new Map;
@@ -82,7 +91,11 @@ document.addEventListener('error', e => {
   const t = e.target; if (!t.matches?.('img.art') || t.dataset.tried) return;
   const path = new URL(t.src).pathname; t.dataset.tried = 1; t.style.visibility = 'hidden';
   if (!made.has(path)) { const job = artQueue.then(() => makeArt(path)); made.set(path, job); artQueue = job.catch(() => 0); }
-  made.get(path).then(url => { t.src = url; t.style.visibility = ''; }, () => t.remove());
+  made.get(path).then(url => { t.src = url; t.style.visibility = ''; }, () => {
+    const next = t.dataset.crest && crestSrc(t.dataset.crest);
+    if (!next || path === '/art/' + next) return t.remove();
+    delete t.dataset.tried; t.style.visibility = ''; t.src = '/art/' + next; // ugyanez a címer egy korábbi meccsről
+  });
 }, true);
 
 /* ---------- számítások ---------- */
@@ -476,8 +489,8 @@ async function drawEvening(ms) {
   const c = $('#evening'), g = c.getContext('2d'), X = 60, WD = 1080, css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim(), N = D.names;
   const games = playerRows(ms).flatMap(p => p.games).filter(x => x.rating != null), pts = x => x.rating * 10 + x.goals * 3 + x.assists * 2 + (x.potm ? 5 : 0);
   const hero = [...games].sort((a, b) => pts(b) - pts(a))[0], flop = [...games].sort((a, b) => a.rating - b.rating || (b.ovr ?? 0) - (a.ovr ?? 0))[0], loss = [...ms].filter(m => winner(m) != null).sort((a, b) => Math.abs(b.home.goals - b.away.goals) - Math.abs(a.home.goals - a.away.goals))[0];
-  const src = x => x && faceOf(x.name, x.m[x.s].team).src, crestSrc = t => crests.get(key(t));
-  const [hi, fi] = [await artImg(src(hero)), await artImg(src(flop))], cr = new Map; for (const m of ms) for (const s of SIDES) if (!cr.has(key(m[s].team))) cr.set(key(m[s].team), await artImg(crestSrc(m[s].team)));
+  const src = x => x && faceOf(x.name, x.m[x.s].team).src, crestImg = async t => { for (let c, last; (c = crestSrc(t)) && c !== last; last = c) { const i = await artImg(c); if (i) return i; } return null; };
+  const [hi, fi] = [await artImg(src(hero)), await artImg(src(flop))], cr = new Map; for (const m of ms) for (const s of SIDES) if (!cr.has(key(m[s].team))) cr.set(key(m[s].team), await crestImg(m[s].team));
   if (!c.isConnected) return;
   const ROW = 58, top = 400, cards = top + ms.length * ROW + 40, H = cards + (hero ? 270 : 0) + (loss ? 130 : 0) + 50;
   c.width = WD; c.height = H;
@@ -495,7 +508,7 @@ async function drawEvening(ms) {
     const y = top + i * ROW, a = sideOf(m, 0), b = sideOf(m, 1), win = winner(m);
     if (i % 2 === 0) { g.fillStyle = '#ffffff0b'; g.fillRect(X, y, 960, ROW); }
     text(m[a].team, 390, y + 38, 26, win === 0 ? 700 : 400, win === 0 ? undefined : col('--muted'), 'right', 320); text(m[b].team, 690, y + 38, 26, win === 1 ? 700 : 400, win === 1 ? undefined : col('--muted'), 'left', 320);
-    round(cr.get(key(m[a].team)), 402, y + 8, 42); round(cr.get(key(m[b].team)), 636, y + 8, 42);
+    round(cr.get(key(m[a].team)), 398, y + 4, 50); round(cr.get(key(m[b].team)), 632, y + 4, 50);
     text(`${m[a].goals}–${m[b].goals}`, WD / 2, y + 40, 32, 800, undefined, 'center'); if (win != null) { g.fillStyle = col('--u' + win); g.fillRect(win ? 1014 : X, y, 6, ROW); }
   });
   const person = (x, title, p, img) => {
@@ -519,13 +532,15 @@ function filtered() {
   }
   return +filter.n ? ms.slice(-filter.n) : ms;
 }
+// Csapatra szűrve csak a saját játékosai kellenek, az ellenfélé nem.
+const teamRows = ms => playerRows(ms).filter(p => !filter.team || key(p.team) === filter.team);
 function filterRow() {
   const teams = new Map(D.matches.flatMap(m => SIDES.map(s => [key(m[s].team), m[s].team])));
   return `<div class="row filters"><select data-filter="n" aria-label="Időszak">${[['0', 'Összes meccs'], ['last', 'Legutóbbi alkalom'], ['5', 'Utolsó 5'], ['10', 'Utolsó 10'], ['25', 'Utolsó 25']].map(([v, l]) => `<option value="${v}" ${filter.n === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
   <select data-filter="team" aria-label="Csapat"><option value="">Minden csapat</option>${[...teams].sort((a, b) => a[1].localeCompare(b[1], 'hu')).map(([k, t]) => `<option value="${esc(k)}" ${filter.team === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
 }
 function stars(ms) { // játékkártyák: a legtöbb meccs embere díj, utána átlagértékelés
-  const rows = playerRows(ms), need = [0, 1].every(u => rows.filter(p => p.user === u && p.rated > 1).length >= 4) ? 2 : 1, best = u => rows.filter(p => p.user === u && p.rated >= need).sort((a, b) => b.avg - a.avg || b.goals - a.goals).slice(0, 4);
+  const rows = teamRows(ms), need = [0, 1].every(u => rows.filter(p => p.user === u && p.rated > 1).length >= 4) ? 2 : 1, best = u => rows.filter(p => p.user === u && p.rated >= need).sort((a, b) => b.avg - a.avg || b.goals - a.goals).slice(0, 4);
   const cards = [0, 1].map(u => `<div><h3><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])}</h3><div class="stars">${best(u).map(p => `<div class="star u${u}"><span class="ovr">${p.ovr ?? ''}</span>${ring(p.avg)}${face(p.name, p.team, 'xl')}<b>${esc(p.name)}</b><small>${crest(p.team, 'xs')} ${esc(p.team)}</small><small>${p.n} meccs · ${p.goals} gól</small></div>`).join('') || '<p class="muted">Még nincs elég értékelt meccs.</p>'}</div></div>`);
   return `<section class="card"><h2>A legjobbjaitok${need > 1 ? ' (legalább 2 meccs)' : ''}</h2><div class="grid2">${cards.join('')}</div></section>`;
 }
@@ -565,13 +580,14 @@ function overview() {
 const PCOLS = [['name', 'Játékos'], ['team', 'Csapat'], ['user', 'Kinél'], ['n', 'Meccs'], ['goals', 'Gól'], ['assists', 'Gólpassz'], ['yellow', 'Sárga'], ['red', 'Piros'], ['potm', 'Meccs embere'], ['ovr', 'OVR'], ['avg', 'Átlag ért.'], ['best', 'Legjobb']];
 function playerTable() {
   const k = pf.sort;
-  const rows = playerRows(filtered()).filter(p => key(p.name + ' ' + p.team).includes(key(pf.q)) && (pf.user === '' || p.user === +pf.user) && p.n >= +pf.min)
+  const all = teamRows(filtered()), q = key(pf.q), exact = all.some(p => key(p.name) === q); // pontos névre csak az a játékos
+  const rows = all.filter(p => (exact ? key(p.name) === q : key(p.name + ' ' + p.team).includes(q)) && (pf.user === '' || p.user === +pf.user) && p.n >= +pf.min)
     .sort((a, b) => { const x = a[k], y = b[k]; if (x == null || y == null) return (x == null) - (y == null); return pf.dir * (typeof x === 'string' ? x.localeCompare(y, 'hu') : x - y) || b.goals - a.goals || a.name.localeCompare(b.name, 'hu'); });
   return `<table><thead><tr>${PCOLS.map(([c, l], i) => `<th class="${i > 2 ? 'n' : ''}" ${c === k ? `aria-sort="${pf.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-sort="${c}" class="${c === k ? 'on' : ''}">${l}${c === k ? (pf.dir > 0 ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(p => `<tr class="click" tabindex="0" data-player="${esc(p.id)}"><td>${face(p.name, p.team, 'sm')}${esc(p.name)}</td><td>${crest(p.team, 'sm')}${esc(p.team)}</td><td><i class="dot" style="background:var(--u${p.user})"></i>${esc(D.names[p.user])}</td><td class="n">${p.n}</td><td class="n">${p.goals}</td><td class="n">${p.assists}</td><td class="n">${p.yellow}</td><td class="n">${p.red}</td><td class="n">${p.potm || ''}</td><td class="n">${p.ovr ?? '–'}</td><td class="n"><span class="rate ${grade(p.avg)}">${fmt(p.avg, 2)}</span></td><td class="n"><span class="rate ${grade(p.best)}">${fmt(p.best)}</span></td></tr>`).join('') || '<tr><td colspan="12" class="muted">Nincs találat.</td></tr>'}</tbody></table>`;
 }
 function players() {
   if (!D.matches.length) return empty();
-  return `<div class="row between"><h1>Játékosok</h1>${filterRow()}</div><section class="card"><div class="row filters" style="margin-bottom:12px"><input type="search" data-pf="q" placeholder="Játékos vagy csapat" aria-label="Keresés" value="${esc(pf.q)}">
+  return `<div class="row between"><h1>Játékosok</h1>${filterRow()}</div><section class="card"><div class="row filters" style="margin-bottom:12px"><input type="search" data-pf="q" list="pnames" placeholder="Játékos vagy csapat" aria-label="Keresés" value="${esc(pf.q)}"><datalist id="pnames">${[...new Set(teamRows(filtered()).map(p => p.name))].sort((a, b) => a.localeCompare(b, 'hu')).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
   <select data-pf="user" aria-label="Kinél"><option value="">Mindkettőnk</option>${[0, 1].map(u => `<option value="${u}" ${pf.user === '' + u ? 'selected' : ''}>${esc(D.names[u])}</option>`).join('')}</select>
   <select data-pf="min" aria-label="Minimum meccsszám">${[1, 3, 5, 10].map(n => `<option value="${n}" ${pf.min === '' + n ? 'selected' : ''}>Legalább ${n} meccs</option>`).join('')}</select><span class="muted small">Sorra kattintva látszanak a meccsei.</span></div><div class="scroll" id="ptable">${playerTable()}</div></section>`;
 }
