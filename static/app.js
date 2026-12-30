@@ -282,34 +282,49 @@ function teamOvrs() { // csapat -> az ismert játékosok OVR-átlaga, ha legalá
   for (const [k, t] of by) if (t.v.size >= 4) out.set(k, { key: k, name: t.name, ovr: avg([...t.v.values()]) });
   return out;
 }
-function elo() {
-  const ov = teamOvrs(), e = [1000, 1000], log = [];
-  for (const m of D.matches) {
-    const o = [0, 1].map(u => ov.get(key(m[sideOf(m, u)].team))?.ovr), gap = o[0] && o[1] ? o[0] - o[1] : null, w = winner(m);
-    const p = chance(e[0] - e[1] + EVEN * (gap ?? 0)), diff = Math.abs(m.home.goals - m.away.goals);
-    const step = 40 * Math.min(2, 1 + .25 * Math.max(0, diff - 1)) * ((w == null ? .5 : w === 0 ? 1 : 0) - p);
-    e[0] += step; e[1] -= step; log.push({ m, gap, w, step, e: [...e] });
+function eloAll() { // mindenkinek egy pontszáma van, az összes meccséből, bárki ellen játszotta
+  const ov = teamOvrs(), e = new Map(D.players.map(p => [p.id, 1000])), log = [];
+  for (const m of D.all) {
+    const [a, b] = [m.home_user, m.away_user], [oa, ob] = SIDES.map(s => ov.get(key(m[s].team))?.ovr), gap = oa && ob ? oa - ob : null, w = winner(m);
+    const p = chance(e.get(a) - e.get(b) + EVEN * (gap ?? 0)), diff = Math.abs(m.home.goals - m.away.goals);
+    const step = 40 * Math.min(2, 1 + .25 * Math.max(0, diff - 1)) * ((w == null ? .5 : w === a ? 1 : 0) - p);
+    e.set(a, e.get(a) + step); e.set(b, e.get(b) - step); log.push({ m, gap, step, e: new Map(e) });
   }
   return { now: e, log };
 }
-function eloChart(log) {
-  const W = 1080, H = 260, L = 44, R = 90, T = 14, B = 14, all = [1000, ...log.flatMap(x => x.e)], step = Math.max(50, Math.ceil((Math.max(...all) - Math.min(...all)) / 250) * 50);
-  const lo = Math.floor(Math.min(...all) / step) * step, hi = Math.max(lo + step, Math.ceil(Math.max(...all) / step) * step), pts = [{ e: [1000, 1000] }, ...log];
+function elo() { // ugyanez a kiválasztott kettő szemszögéből: a log csak az ő meccseik, a pontszám a közös
+  const all = eloAll(), raw = new Map(all.log.map(x => [x.m.id, x])), foes = new Set, me = view.a;
+  const log = D.matches.map(m => {
+    const x = raw.get(m.id), k = m.home_user === 0 ? 1 : -1, foe = k > 0 ? x.m.away_user : x.m.home_user; foes.add(foe);
+    return { m, gap: x.gap == null ? null : k * x.gap, w: winner(m), lead: all.now.get(me) - all.now.get(foe) };
+  });
+  return { now: [all.now.get(me), view.b != null ? all.now.get(view.b) : avg([...foes].map(id => all.now.get(id))) ?? 1000], log };
+}
+function eloChart() { // két embernél ők ketten, egynél csak ő, különben mindenki, aki már játszott
+  const all = eloAll(), played = new Set(D.all.flatMap(m => [m.home_user, m.away_user]));
+  const who = (D.everyone ? D.players.map((p, u) => ({ id: p.id, u })) : [view.a, view.b].map((id, u) => ({ id, u }))).filter(p => played.has(p.id)), ids = who.map(p => p.id);
+  const log = all.log.filter(x => ids.includes(x.m.home_user) || ids.includes(x.m.away_user)); if (!log.length) return '';
+  const pts = [new Map(ids.map(id => [id, 1000])), ...log.map(x => x.e)], vals = pts.flatMap(p => ids.map(id => p.get(id)));
+  const W = 1080, H = 260, L = 44, R = 90, T = 14, B = 14, step = Math.max(50, Math.ceil((Math.max(...vals) - Math.min(...vals)) / 250) * 50);
+  const lo = Math.floor(Math.min(...vals) / step) * step, hi = Math.max(lo + step, Math.ceil(Math.max(...vals) / step) * step);
   const x = i => L + i * (W - L - R) / (pts.length - 1), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
-  let s = '';
+  let s = '', low = -Infinity;
   for (let v = lo; v <= hi; v += step) s += `<line class="g" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-  const far = Math.abs(y(pts.at(-1).e[0]) - y(pts.at(-1).e[1])) > 16;
-  for (const u of [0, 1]) { const end = pts.at(-1).e[u]; s += `<polyline fill="none" stroke="var(--u${u})" stroke-width="2" stroke-linejoin="round" points="${pts.map((p, i) => x(i) + ',' + y(p.e[u])).join(' ')}"/><circle cx="${x(pts.length - 1)}" cy="${y(end)}" r="4" fill="var(--u${u})"/>${far ? `<text class="lab" x="${W - R + 10}" y="${y(end) + 4}">${esc(D.names[u].slice(0, 12))}</text>` : ''}`; }
+  for (const { id, u } of [...who].sort((a, b) => all.now.get(b.id) - all.now.get(a.id))) {
+    const end = y(all.now.get(id)); low = Math.max(end, low + 15); // a közeli nevek egymás alá csúsznak
+    s += `<polyline fill="none" stroke="var(--u${u})" stroke-width="2" stroke-linejoin="round" points="${pts.map((p, i) => x(i) + ',' + y(p.get(id))).join(' ')}"/><circle cx="${x(pts.length - 1)}" cy="${end}" r="4" fill="var(--u${u})"/><text class="lab" x="${W - R + 10}" y="${low + 4}">${esc(nameOf(id).slice(0, 12))}</text>`;
+  }
   const band = (W - L - R) / (pts.length - 1);
-  log.forEach((p, i) => { s += `<rect class="hit" x="${x(i + 1) - band / 2}" y="${T}" width="${band}" height="${H - T - B}" data-tip="${esc(`${p.m.home.team} ${scoreText(p.m)} ${p.m.away.team}\n${D.names[0]}: ${fmt(p.e[0], 0)} (${signed(p.step)})\n${D.names[1]}: ${fmt(p.e[1], 0)} (${signed(-p.step)})`)}"/>`; });
+  log.forEach(({ m, e, step }, i) => { s += `<rect class="hit" x="${x(i + 1) - band / 2}" y="${T}" width="${band}" height="${H - T - B}" data-tip="${esc(`${m.home.team} ${scoreText(m)} ${m.away.team}\n${nameOf(m.home_user)}: ${fmt(e.get(m.home_user), 0)} (${signed(step)})\n${nameOf(m.away_user)}: ${fmt(e.get(m.away_user), 0)} (${signed(-step)})`)}"/>`; });
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Élő-pontszám meccsenként">${s}</svg>`;
 }
+const eloNote = '<p class="muted small">Mindenki 1000 pontról indul, és minden meccse számít, bárki ellen játszotta. A győzelem annál többet ér, minél nagyobb a gólkülönbség, minél jobb az ellenfél és minél erősebb csapatot vertél meg.</p>';
 const GOAL = 140; // becslés az eddigi gólkülönbségekből: egy gól ennyi Élő-pontnak felel meg
 const pct = d => Math.min(99, Math.max(1, Math.round(100 * chance(d))));
 function odds() { // kinek melyik csapat fekszik: a várthoz képesti gólkülönbség, kevés meccsnél erősen a nulla felé húzva
   const ov = teamOvrs(), { now, log } = elo(), gap = now[0] - now[1], by = [new Map, new Map], goals = new Map, all = avg(D.matches.map(m => m.home.goals + m.away.goals)) ?? 0;
   for (const x of log) {
-    const g = x.m[sideOf(x.m, 0)].goals - x.m[sideOf(x.m, 1)].goals, r = g - (gap + EVEN * (x.gap ?? 0)) / GOAL;
+    const g = x.m[sideOf(x.m, 0)].goals - x.m[sideOf(x.m, 1)].goals, r = g - (x.lead + EVEN * (x.gap ?? 0)) / GOAL;
     for (const u of [0, 1]) {
       const t = x.m[sideOf(x.m, u)].team, k = key(t), v = by[u].get(k) || { name: t, n: 0, r: 0, w: 0, gd: 0 };
       v.n++; v.r += u ? -r : r; v.w += x.w === u; v.gd += u ? -g : g; by[u].set(k, v);
@@ -348,17 +363,16 @@ function bestTeams() {
   return `<section class="card"><h2>Kinek melyik csapat fekszik?</h2><div class="grid2">${[0, 1].map(u => `<div><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])}<ul class="facts" style="margin-top:12px">${[...O.by[u]].sort((a, b) => O.fit(u, b[0]) - O.fit(u, a[0])).slice(0, 3).map(([, v]) => `<li>${crest(v.name)}<div>${esc(v.name)}<small>${v.n} meccs, ${v.w} győzelem, gólkülönbség ${signed(v.gd)}</small></div></li>`).join('')}</ul></div>`).join('')}</div>
   <p class="muted small" style="margin-bottom:0">Ahhoz képest, amit a pontszámotok és a csapatok ereje alapján várni lehetett. Egy-két meccsből ez még inkább csak szerencse, ezért a sorsolásban is keveset számít.</p></section>`;
 }
-function duelPage() {
-  if (!D.matches.length) return empty();
+function duelPage() { // közös meccs nélkül is megy: a pontszám közös
+  if (!D.all.length) return empty();
   const { now, log } = elo(), ov = [...teamOvrs().values()].sort((a, b) => a.name.localeCompare(b.name, 'hu')), N = D.names.map(esc);
   const form = u => log.slice(-10).map(x => `<i class="chip ${x.w == null ? 'd' : x.w === u ? 'w' : 'l'}" title="${esc(`${x.m.home.team} ${scoreText(x.m)} ${x.m.away.team}`)}">${x.w == null ? 'D' : x.w === u ? 'Gy' : 'V'}</i>`).join('');
   const g = log.filter(x => x.gap != null), str = [0, 1].map(u => g.filter(x => u ? x.gap <= -1 : x.gap >= 1)), won = u => str[u].filter(x => x.w === u).length, mean = avg(g.map(x => x.gap));
-  return `<h1>Párbaj</h1><section class="card"><h2>Élő-pontszám</h2><div class="grid2">${[0, 1].map(u => `<div><i class="dot" style="background:var(--u${u})"></i>${N[u]}<div class="big">${fmt(now[u], 0)}</div><div class="form" aria-label="Forma">${form(u)}</div></div>`).join('')}</div>${eloChart(log)}
-  <p class="muted small">1000 pontról indultatok. A győzelem annál többet ér, minél nagyobb a gólkülönbség és minél erősebb csapatot vertél meg.</p></section>
+  return `<h1>Párbaj</h1><section class="card"><h2>Élő-pontszám</h2><div class="grid2">${[0, 1].map(u => `<div><i class="dot" style="background:var(--u${u})"></i>${N[u]}${u && view.b == null ? ' (átlag)' : ''}<div class="big">${fmt(now[u], 0)}</div><div class="form" aria-label="Forma">${form(u)}</div></div>`).join('')}</div>${eloChart()}${eloNote}</section>
   ${g.length ? `<section class="card"><h2>Mennyi múlik a csapaton?</h2><ul class="facts"><li><div>${Math.abs(mean) < .5 ? 'Átlagosan egyforma erejű csapatokkal játszotok' : `Átlagosan ${N[mean > 0 ? 0 : 1]} csapata az erősebb, ${fmt(Math.abs(mean))} OVR-rel`}<small>${g.length} meccs alapján, ahol mindkét csapat ereje ismert</small></div></li>${[0, 1].map(u => str[u].length ? `<li><div>${N[u]} erősebb csapattal: ${str[u].length} meccsből ${won(u)} győzelem<small>Legalább 1 OVR előnnyel</small></div></li>` : '').join('')}</ul></section>` : ''}
   <section class="card"><h2>Következő meccs</h2><div class="row filters">${[0, 1].map(u => `<label class="f">${N[u]}<select data-duel="${u}"><option value="">Válassz csapatot</option>${ov.map(t => `<option value="${esc(t.key)}" ${duel.t[u] === t.key ? 'selected' : ''}>${esc(t.name)} (${fmt(t.ovr, 0)})</option>`).join('')}</select></label>`).join('')}
   <label class="f">Sorsolás<select data-duel="mode"><option value="fair">Legszorosabb meccs</option><option value="even" ${duel.mode === 'even' ? 'selected' : ''}>Egyforma csapatok</option></select></label><button class="primary" id="draw" style="align-self:end">Sorsolás</button></div><div id="tipbox">${tip()}</div>
-  <p class="muted small">Becslés a pontszámotokból, a csapatok erejéből és abból, kinek melyik csapat fekszik. ${D.matches.length < 40 ? `Még csak ${D.matches.length} meccs van, úgyhogy tévedhet. ` : ''}A gólelőnyt fejben adjátok az eredményhez, a naplóba a valódi eredmény kerül. Csak olyan csapatot sorsol, amellyel már játszottatok.</p></section>${bestTeams()}`;
+  <p class="muted small">Becslés a pontszámotokból, a csapatok erejéből és abból, kinek melyik csapat fekszik. ${D.matches.length < 40 ? `Még csak ${D.matches.length} közös meccs van, úgyhogy tévedhet. ` : ''}A gólelőnyt fejben adjátok az eredményhez, a naplóba a valódi eredmény kerül. Csak olyan csapatot sorsol, amellyel már játszottatok.</p></section>${D.matches.length ? bestTeams() : ''}`;
 }
 
 /* ---------- Premier League ---------- */
@@ -582,12 +596,13 @@ function stars(ms) { // játékkártyák: a legtöbb meccs embere díj, utána �
   const cards = [0, 1].map(u => `<div><h3><i class="dot" style="background:var(--u${u})"></i>${esc(D.names[u])}</h3><div class="stars">${best(u).map(p => `<div class="star u${u}"><span class="ovr">${p.ovr ?? ''}</span>${ring(p.avg)}${face(p.name, p.team, 'xl')}<b>${esc(p.name)}</b><small>${crest(p.team, 'xs')} ${esc(p.team)}</small><small>${p.n} meccs · ${p.goals} gól</small></div>`).join('') || '<p class="muted">Még nincs elég értékelt meccs.</p>'}</div></div>`);
   return `<section class="card"><h2>A legjobbjaitok${need > 1 ? ' (legalább 2 meccs)' : ''}</h2><div class="grid2">${cards.join('')}</div></section>`;
 }
+const eloPage = () => D.matches.length ? `<h1>Párbaj</h1>${ranking(D.matches)}<section class="card"><h2>Élő-pontszám</h2>${eloChart()}${eloNote}<p class="muted small" style="margin-bottom:0">Sorsoláshoz és esélyekhez fent válassz ki két embert.</p></section>` : empty();
 function ranking(ms) {
   const t = D.names.map((n, u) => ({ u, n: 0, w: 0, d: 0, l: 0, f: 0, a: 0 }));
   for (const m of ms) for (const s of SIDES) { const r = t[userOf(m, s)], x = winner(m); r.n++; x == null ? r.d++ : x === r.u ? r.w++ : r.l++; r.f += m[s].goals; r.a += m[other(s)].goals; }
-  const rate = r => r.n ? r.w / r.n : -1;
-  t.sort((a, b) => rate(b) - rate(a) || b.n - a.n || (b.f - b.a) - (a.f - a.a));
-  return `<section class="card"><h2>Ranglista</h2><div class="scroll"><table><tr><th class="n">#</th><th>Játékos</th><th class="n">Meccs</th><th class="n">Gy</th><th class="n">D</th><th class="n">V</th><th class="n">Gólok</th><th class="n">GK</th><th class="n">Győzelmi arány</th></tr>${t.map((r, i) => `<tr class="click" tabindex="0" data-who="${D.players[r.u].id}"><td class="n muted">${i + 1}</td><td><i class="dot" style="background:var(--u${r.u})"></i>${esc(D.names[r.u])}</td><td class="n">${r.n}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${r.f}–${r.a}</td><td class="n">${signed(r.f - r.a)}</td><td class="n score">${r.n ? fmt(100 * r.w / r.n, 0) + '%' : '–'}</td></tr>`).join('')}</table></div><p class="muted small" style="margin-bottom:0">Egy névre kattintva az ő meccsei látszanak.</p></section>`;
+  const { now } = eloAll(), pts = r => r.n ? now.get(D.players[r.u].id) : -1;
+  t.sort((a, b) => pts(b) - pts(a));
+  return `<section class="card"><h2>Ranglista</h2><div class="scroll"><table><tr><th class="n">#</th><th>Játékos</th><th class="n">Élő</th><th class="n">Meccs</th><th class="n">Gy</th><th class="n">D</th><th class="n">V</th><th class="n">Gólok</th><th class="n">GK</th><th class="n">Győzelmi arány</th></tr>${t.map((r, i) => `<tr class="click" tabindex="0" data-who="${D.players[r.u].id}"><td class="n muted">${i + 1}</td><td><i class="dot" style="background:var(--u${r.u})"></i>${esc(D.names[r.u])}</td><td class="n score">${r.n ? fmt(pts(r), 0) : '–'}</td><td class="n">${r.n}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${r.f}–${r.a}</td><td class="n">${signed(r.f - r.a)}</td><td class="n">${r.n ? fmt(100 * r.w / r.n, 0) + '%' : '–'}</td></tr>`).join('')}</table></div><p class="muted small" style="margin-bottom:0">Az Élő-pontszám szerint, amely mindig az összes meccsből számol. Egy névre kattintva az ő meccsei látszanak.</p></section>`;
 }
 function everyone() {
   const ms = filtered(), goals = ms.reduce((n, m) => n + m.home.goals + m.away.goals, 0);
@@ -889,7 +904,7 @@ function render() {
   } else {
     if (draft?.id) { draft = null; dirty = false; } // félbehagyott szerkesztés eldobása; az új meccs vázlata megmarad
     const pair = (title, f) => () => D.everyone ? pairOnly(title) : f(), bar = ['meccs', 'beallitasok'].includes(page) ? '' : viewBar(page in { liga: 1, parbaj: 1, trofeak: 1, este: 1, jatekosok: 1, meccsek: 1 } ? page : 'attekintes');
-    main.innerHTML = bar + ({ liga: pair('Bajnokság', () => leaguePage(id)), parbaj: pair('Párbaj', duelPage), trofeak: pair('Trófeák', trophyPage), este: pair('Esti összefoglaló', () => eveningPage(id)), jatekosok: players, meccsek: matches, meccs: () => match(id), beallitasok: settings }[page] || overview)();
+    main.innerHTML = bar + ({ liga: pair('Bajnokság', () => leaguePage(id)), parbaj: () => D.everyone ? eloPage() : duelPage(), trofeak: pair('Trófeák', trophyPage), este: pair('Esti összefoglaló', () => eveningPage(id)), jatekosok: players, meccsek: matches, meccs: () => match(id), beallitasok: settings }[page] || overview)();
   }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
