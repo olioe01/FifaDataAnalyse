@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tippek, FC Napló</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
+<link rel="stylesheet" href="style.css">
+<style>
+main{max-width:560px;gap:16px}
+input{font-size:18px;padding:12px}
+.join button,.go{width:100%;font-size:18px;font-weight:700;padding:14px;margin-top:12px}
+.pair{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center;margin:14px 0} .pair img{width:72px;height:72px;display:block;margin:0 auto 6px;-webkit-mask:radial-gradient(circle closest-side,#000 93%,transparent);mask:radial-gradient(circle closest-side,#000 93%,transparent)} .pair b{font-size:18px;overflow-wrap:anywhere} .pair small{display:block} .pair .big{font-size:34px}
+button.pick{padding:16px 6px} button.pick[aria-pressed=true]{border-color:var(--accent);background:#0b3d23} button.pick:disabled{opacity:.35}
+.done{text-align:center;padding:14px;border-radius:10px;background:var(--panel)} .done b{display:block;font-size:22px} .done.hit{background:#0f5a2c} .done.miss{background:#5a201c}
+tr.me td{background:var(--panel);font-weight:650}
+</style>
+</head>
+<body>
+<header><strong class="brand">Tippek</strong><span class="muted" id="hello"></span></header>
+<main id="main"><p class="muted">Betöltés…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), main = $('#main'), esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const odd = n => n.toLocaleString('hu-HU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let T = null, seen = '', at = 0, choice = null, sending = false;
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 5000); }
+async function api(url, body) {
+  let r; try { r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); } catch { throw Error('Nem érem el a gépet. Ugyanazon a Wi-Fin vagy?'); }
+  const j = await r.json(); if (!r.ok) throw Error(j.error || 'Hiba történt'); return j;
+}
+const pickName = (r, p) => p === 'draw' ? 'Döntetlen' : p === 'home' ? r.home_name : r.away_name;
+const score = r => { const p = r.played; return p.flip ? `${p.away} : ${p.home}` : `${p.home} : ${p.away}`; };
+const side = (r, s) => `<div>${r[s + '_crest'] ? `<img src="/art/${esc(r[s + '_crest'])}" alt="" onerror="this.remove()">` : ''}<b>${esc(r[s + '_name'])}</b><small>${esc(r[s + '_team'])}</small></div>`;
+const tips = r => r.tips.length ? `<ul class="tiplist">${r.tips.map(t => `<li class="${r.result && t.pick ? t.pick === r.result ? 'hit' : 'miss' : ''}">${esc(t.name)}${t.pick ? `<small>${esc(pickName(r, t.pick))}</small>` : ''}</li>`).join('')}</ul>` : '';
+function mine(r) {
+  if (!r.mine) return `<div class="done">${r.open ? '' : 'Erre a meccsre nem tippeltél.'}</div>`;
+  const hit = r.result && r.mine === r.result;
+  return `<div class="done ${r.result ? hit ? 'hit' : 'miss' : ''}">${r.result ? hit ? 'Talált!' : 'Nem jött be.' : 'A tipped:'}<b>${esc(pickName(r, r.mine))}</b>${r.result ? hit ? `+${odd(r.odds[r.mine])} pont` : '0 pont' : `Ha bejön, ${odd(r.odds[r.mine])} pontot kapsz.`}</div>`;
+}
+function now(r) {
+  if (!r) return '<section class="card"><h2>Még nincs mire tippelni</h2><p class="muted" style="margin:0">Ha a házigazda beállítja a következő meccset, itt magától megjelenik.</p></section>';
+  if (choice && (choice.id !== r.id || !r.open || r.mine)) choice = null;
+  const ask = r.open && !r.mine;
+  return `<section class="card"><div class="row between"><h2 style="margin:0">${r.result ? 'Vége' : r.open ? ask ? 'Ki nyer?' : 'Megvan a tipped' : 'Tippek lezárva'}</h2>${r.open ? '<b id="left" style="font-size:22px"></b>' : ''}</div>
+  <div class="pair">${side(r, 'home')}<div class="big">${r.played ? score(r) : '–'}</div>${side(r, 'away')}</div>
+  <div class="odds">${['home', 'draw', 'away'].map(p => ask ? `<button type="button" class="pick" data-pick="${p}" aria-pressed="${choice?.pick === p}" ${r.only && r.only !== p ? 'disabled' : ''}><small>${esc(pickName(r, p))}</small><b>${odd(r.odds[p])}</b></button>` : `<div class="${r.result === p ? 'won' : ''}"><small>${esc(pickName(r, p))}</small><b>${odd(r.odds[p])}</b></div>`).join('')}</div>
+  ${ask ? `${r.only ? '<p class="muted small">Te játszol, ezért csak magadra tippelhetsz.</p>' : ''}<button type="button" class="primary go" id="go" ${choice && !sending ? '' : 'disabled'}>${choice ? `Tippelek: ${esc(pickName(r, choice.pick))}, ${odd(r.odds[choice.pick])}` : 'Válassz egyet'}</button><p class="muted small" style="text-align:center;margin-bottom:0">Egy tipped van, utána nem módosítható.</p>` : mine(r)}
+  ${r.tips.length ? `<h3>${r.open ? 'Már tippeltek' : 'Ki mire tippelt?'}</h3>${tips(r)}` : ''}
+  ${r.why.length ? `<details class="small"><summary>Miből jöttek ki az oddsok?</summary><ul class="why" style="margin-top:8px">${r.why.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}</section>`;
+}
+function draw() {
+  $('#hello').textContent = T.me ? T.me.name : '';
+  if (!T.me) { if (!$('#name')) { main.innerHTML = '<form class="card join"><h2>Hogy hívnak?</h2><input id="name" maxlength="20" required autocomplete="nickname" aria-label="Neved" placeholder="Neved"><button class="primary">Belépés</button><p class="muted small" style="margin-bottom:0">A pontjaid ehhez a névhez gyűlnek. Ha te is játszol, a játékosneveddel lépj be.</p></form>'; } return; }
+  const rs = T.rounds.filter(r => !r.void), old = rs.slice(1).filter(r => r.mine).slice(0, 15);
+  main.innerHTML = `${now(rs[0])}<section class="card"><h2>Ranglista</h2><div class="scroll"><table><tr><th class="n">#</th><th>Név</th><th class="n">Pont</th><th class="n">Talált</th></tr>${T.table.map((x, i) => `<tr class="${x.id === T.me.id ? 'me' : ''}"><td class="n muted">${i + 1}</td><td>${esc(x.name)}</td><td class="n score">${odd(x.points)}</td><td class="n">${x.hits} / ${x.tips}</td></tr>`).join('')}</table></div></section>
+  ${old.length ? `<section class="card"><h2>Korábbi tippjeid</h2><div class="scroll"><table>${old.map(r => `<tr><td>${esc(r.home_name)} ${r.played ? score(r) : '–'} ${esc(r.away_name)}<small style="display:block">${esc(pickName(r, r.mine))}, ${odd(r.odds[r.mine])}</small></td><td class="n">${r.result ? r.mine === r.result ? `<b>+${odd(r.odds[r.mine])}</b>` : '0' : 'folyamatban'}</td></tr>`).join('')}</table></div></section>` : ''}`;
+  tick();
+}
+function take(n) { T = n; at = Date.now(); const s = JSON.stringify({ ...n, rounds: n.rounds.map(r => ({ ...r, left: 0 })) }); if (s !== seen) { seen = s; draw(); } }
+async function poll() { if (document.hidden || sending) return; try { const n = await api('/api/tipp'); if (!sending) take(n); } catch (x) { if (!T) main.innerHTML = `<section class="card"><p style="margin:0">${esc(x.message)}</p></section>`; } }
+function tick() { const e = $('#left'), r = T?.rounds.find(r => !r.void); if (!e || !r) return; const s = Math.max(0, Math.round(r.left - (Date.now() - at) / 1000)); e.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (!s) poll(); }
+async function send(url, body) { if (sending) return; sending = true; try { const n = await api(url, body); sending = false; choice = null; take(n); } catch (x) { sending = false; toast(x.message); seen = ''; poll(); } }
+document.addEventListener('submit', e => { e.preventDefault(); send('/api/tipp/join', { name: $('#name').value }); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'), r = T?.rounds.find(r => !r.void); if (!b) return;
+  if (b.dataset.pick) { choice = { id: r.id, pick: b.dataset.pick }; draw(); $(`[data-pick="${choice.pick}"]`)?.focus(); }
+  else if (b.id === 'go' && choice) { b.disabled = true; send('/api/tipp', { round: choice.id, pick: choice.pick }); }
+});
+document.addEventListener('visibilitychange', poll); setInterval(poll, 3000); setInterval(tick, 1000); poll();
+</script>
+</body>
+</html>

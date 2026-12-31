@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -112,7 +113,7 @@ class Http(unittest.TestCase):
             c.request("GET", path, headers={"Host": f"192.168.0.9:{server.PORT}", **headers})
             r = c.getresponse(); r.read(); c.close()
             return r
-        key = server.lan_key()
+        key = server.link_key("lan_key")
         self.assertEqual(get("/api/data", {}).status, 403)
         self.assertEqual(get("/k/rossz", {}).status, 403)
         self.assertEqual(get("/api/data", {"Cookie": "fc_key=abc"}).status, 403)
@@ -200,6 +201,72 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call("DELETE", f"/api/players/{ids[3]}")[0], 200)
         self.assertEqual([self.call("DELETE", f"/api/cups/{r['id']}")[0] for _ in range(2)], [200, 404])
         self.assertEqual(self.call("DELETE", f"/api/players/{ids[2]}")[0], 200)
+
+    def test_tips(self):
+        ids = [self.call("POST", "/api/players", {"name": n})[1]["id"] for n in ("Tippes A", "Tippes B")]
+        base = {"home_user": ids[0], "away_user": ids[1], "home_team": "A", "away_team": "B", "odds": {"home": 1.5, "draw": 9, "away": 2.754}, "why": ["ok"]}
+        for b in ({"away_user": ids[0]}, {"away_user": 999}, {"home_team": ""}, {"odds": {"home": 1, "draw": 9, "away": 2}}, {"odds": None}):
+            with self.subTest(b=b):
+                self.assertEqual(self.call("POST", "/api/rounds", {**base, **b})[0], 400)
+        rid = self.call("POST", "/api/rounds", base)[1]["id"]
+
+        def phone(method, path, body=None, cookie=""):
+            c = http.client.HTTPConnection("127.0.0.1", server.PORT, timeout=5)
+            c.request(method, path, json.dumps(body) if body is not None else None, {"Host": f"192.168.0.9:{server.PORT}", "Cookie": cookie})
+            r = c.getresponse(); raw = r.read(); c.close()
+            return r.status, json.loads(raw) if raw and "json" in r.getheader("Content-Type", "") else raw, (r.getheader("Set-Cookie") or "").split(";")[0]
+        self.assertEqual(phone("GET", "/api/tipp")[0], 403)
+        status, _, key = phone("GET", "/t/" + server.link_key("tip_key"))
+        self.assertEqual(status, 302)
+        for method, path in (("GET", "/"), ("GET", "/api/data"), ("GET", "/api/export"), ("GET", "/app.js"), ("POST", "/api/rounds"), ("PUT", f"/api/rounds/{rid}"),
+                             ("DELETE", "/api/matches/1"), ("DELETE", "/api/tipsters/1"), ("POST", "/api/shutdown"), ("GET", "/images/" + "a" * 32 + ".jpg")):
+            with self.subTest(path=path):
+                self.assertEqual(phone(method, path, None if method == "GET" else {}, key)[0], 403)
+        self.assertEqual(phone("GET", "/tipp", cookie=key)[0], 200)
+        self.assertIsNone(phone("GET", "/api/tipp", cookie=key)[1]["url"])
+        self.assertEqual(phone("POST", "/api/tipp/join", {"name": "x" * 9000}, key)[0], 400)
+        join = lambda n: phone("POST", "/api/tipp/join", {"name": n}, key)
+        who = {n: f"{key}; {join(n)[2]}" for n in ("Néző", "Másik", "tippes b")}
+        self.assertEqual((join("NÉZŐ")[0], join(" ")[0]), (400, 400))   # foglalt név, üres név
+        tip = lambda n, pick: phone("POST", "/api/tipp", {"round": rid, "pick": pick}, who[n])[0]
+        self.assertEqual(phone("POST", "/api/tipp", {"round": rid, "pick": "home"}, key)[0], 400)   # név nélkül
+        self.assertEqual([tip("Néző", "x"), tip("Néző", "away"), tip("Néző", "home"), tip("Másik", "home"), tip("tippes b", "home"), tip("tippes b", "away")], [400, 200, 400, 200, 400, 200])
+        r = phone("GET", "/api/tipp", cookie=who["Néző"])[1]["rounds"][0]
+        self.assertEqual((r["open"], r["mine"], [t.get("pick") for t in r["tips"]]), (True, "away", [None] * 3))   # nyitva a többiek tippje rejtett
+        self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"close": True})[0], 200)
+        late = join("Késő")[2]
+        self.assertEqual(phone("POST", "/api/tipp", {"round": rid, "pick": "home"}, f"{key}; {late}")[0], 400)
+        # az előző meccs késve mentve nem számít, a következő igen, akkor is, ha a térfelek felcserélődtek
+        when = lambda m: (datetime.now() + timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M")
+        mids = [self.call("POST", "/api/matches", match(played_at=when(m), home_user=ids[1], away_user=ids[0], home={"team": "B", "goals": g}, away={"team": "A", "goals": 1}))[1]["id"] for m, g in ((1, 0), (12, 3))]
+        data = self.call("GET", "/api/tipp")[1]
+        r = data["rounds"][0]
+        self.assertEqual((r["played"]["id"], r["played"]["flip"], r["result"]), (mids[1], True, "away"))
+        table = {t["name"]: (t["points"], t["hits"], t["tips"]) for t in data["table"]}
+        self.assertEqual(table, {"Néző": (2.75, 1, 1), "Másik": (0, 0, 1), "tippes b": (2.75, 1, 1), "Késő": (0, 0, 0)})
+        self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"match": mids[0]})[0], 200)   # kézzel átállítva
+        self.assertEqual(self.call("GET", "/api/tipp")[1]["rounds"][0]["result"], "home")
+        self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"match": 999999})[0], 400)
+        self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"void": True})[0], 200)
+        self.assertEqual({t["points"] for t in self.call("GET", "/api/tipp")[1]["table"]}, {0})
+        me = next(t["id"] for t in data["table"] if t["name"] == "Néző")
+        self.assertEqual((self.call("PUT", f"/api/tipsters/{me}", {})[0], join("Néző")[0]), (200, 200))   # új telefon, régi név
+        self.assertIsNone(phone("GET", "/api/tipp", cookie=who["Néző"])[1]["me"])
+        self.assertEqual(self.call("DELETE", f"/api/tipsters/{me}")[0], 200)
+        self.assertNotIn("token", json.dumps(self.call("GET", "/api/export")[1]))
+        for i in mids:
+            self.call("DELETE", f"/api/matches/{i}")
+
+    def test_round_matching(self):
+        r = lambda i, at, **kw: {"id": i, "home_user": 0, "away_user": 1, "created": at, "void": False, "match": None, **kw}
+        t0 = datetime(2026, 12, 31, 20, 0).timestamp()
+        m = lambda i, hhmm, a=0, b=1: {"id": i, "home_user": a, "away_user": b, "played_at": f"2026-12-31T{hhmm}"}
+        link = lambda rounds, ms: {k: v["id"] for k, v in server.link_matches(rounds, ms).items()}
+        two = [r(1, t0), r(2, t0 + 1200)]
+        self.assertEqual(link(two, [m(5, "20:22"), m(6, "20:40", 1, 0)]), {1: 5, 2: 6})   # az első képei a második nyitása után készültek
+        self.assertEqual(link(two, [m(4, "20:02"), m(7, "20:15", 0, 2), m(6, "20:40")]), {2: 6})
+        self.assertEqual(link([r(1, t0, void=True), r(2, t0 + 1200)], [m(6, "20:40")]), {2: 6})
+        self.assertEqual(link([r(1, t0, match=6), r(2, t0 + 1200)], [m(6, "20:40"), m(8, "21:00")]), {1: 6, 2: 8})
 
     def test_auto_draft(self):
         real, calls = server.extract, []

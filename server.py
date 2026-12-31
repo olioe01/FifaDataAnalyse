@@ -16,7 +16,7 @@ import time
 import unicodedata
 import uuid
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -29,9 +29,11 @@ DB = DATA / "fc.db"
 PORT = int(os.environ.get("FC_PORT", "8027"))
 MODEL = os.environ.get("FC_MODEL", "sonnet")
 MAX_BODY = 100 * 1024 * 1024
+TIP_BODY = 4096  # a tippelő telefonok kérései
 MAX_IMAGES = 60
 AUTO_WINDOW = 6 * 3600  # ennél régebbi elkapott képeket magától nem olvas ki
 BACKUPS = 14
+TIP_MINUTES = 5  # ennyi ideig lehet tippelni, ha nem hosszabbítják meg
 GROUP_GAP = 300  # ennyi másodperc szünet után új meccsnek számít
 CLAUDE = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
 IMG_RE = re.compile(r"^[0-9a-f]{32}\.jpg$")
@@ -78,6 +80,10 @@ def init():
         con.execute("CREATE TABLE IF NOT EXISTS captures(name TEXT PRIMARY KEY, at REAL NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         con.execute("CREATE TABLE IF NOT EXISTS cups(id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)")
+        con.execute("CREATE TABLE IF NOT EXISTS rounds(id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)")  # fogadható meccsek
+        con.execute("CREATE TABLE IF NOT EXISTS tipsters(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, token TEXT)")
+        # az elsődleges kulcs miatt meccsenként egy embernek egy tippje lehet
+        con.execute("CREATE TABLE IF NOT EXISTS tips(round INTEGER, tipster INTEGER, pick TEXT NOT NULL, PRIMARY KEY(round, tipster))")
         con.execute("CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY, images TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL)")
         con.execute("DELETE FROM drafts WHERE status='running'")  # leállításkor félbemaradt
         con.execute("INSERT OR IGNORE INTO settings VALUES('auto','1')")
@@ -86,20 +92,21 @@ def init():
         if not con.execute("SELECT 1 FROM players").fetchone():  # a kétfős változat két neve
             old = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings WHERE key IN ('name1','name2')")}
             con.executemany("INSERT INTO players VALUES(?,?)", [(0, old.get("name1", "Én")), (1, old.get("name2", "Barátom"))])
-        con.execute("INSERT OR IGNORE INTO settings VALUES('lan_key',?)", (secrets.token_hex(6),))
+        for name in ("lan_key", "tip_key"):
+            con.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (name, secrets.token_hex(6)))
 
 
-def lan_key():
+def link_key(name):
     with closing(db()) as con:
-        return con.execute("SELECT value FROM settings WHERE key='lan_key'").fetchone()["value"]
+        return con.execute("SELECT value FROM settings WHERE key=?", (name,)).fetchone()["value"]
 
 
 def lan_url():
-    """Link a hálózat többi eszközének. A connect UDP-n nem küld semmit, csak kiválasztja a helyi címet."""
+    """Cím a hálózat többi eszközének. A connect UDP-n nem küld semmit, csak kiválasztja a helyi címet."""
     with closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as s:
         try:
             s.connect(("192.0.2.1", 9))
-            return f"http://{s.getsockname()[0]}:{PORT}/k/{lan_key()}"
+            return f"http://{s.getsockname()[0]}:{PORT}"
         except OSError:
             return None
 
@@ -300,6 +307,158 @@ def clean_cup(con, c):
             "teams": [[text(x) for x in t] for t in teams] if pair else [text(t) for t in teams],
             "skip": sorted({i for i in c.get("skip") or [] if type(i) is int})}
 
+
+
+# ---------- tippek ----------
+def clean_round(con, r):
+    """Az oldal számolja az oddsokat, a szerver a nyitáskor érvényeset őrzi meg."""
+    users = [r.get("home_user"), r.get("away_user")]
+    if any(type(u) is not int for u in users) or users[0] == users[1]:
+        raise Bad("Két különböző játékos kell")
+    if not set(users) <= {p["id"] for p in con.execute("SELECT id FROM players")}:
+        raise Bad("Nincs ilyen játékos, frissítsd az oldalt")
+    teams = [text(r.get(k), 60) for k in ("home_team", "away_team")]
+    if not all(teams):
+        raise Bad("Mindkét csapatot add meg")
+    odds = r.get("odds")
+    if not isinstance(odds, dict) or any(type(odds.get(k)) not in (int, float) or not 1 < odds[k] <= 100 for k in ("home", "draw", "away")):
+        raise Bad("Hibás oddsok")
+    crests = [c if isinstance(c, str) and re.fullmatch(r"[0-9a-f]{32}\.jpg-(home|away)crest", c) else None for c in (r.get("home_crest"), r.get("away_crest"))]
+    why = r.get("why") if isinstance(r.get("why"), list) else []
+    return {"home_user": users[0], "away_user": users[1], "home_team": teams[0], "away_team": teams[1],
+            "home_crest": crests[0], "away_crest": crests[1], "odds": {k: round(odds[k], 2) for k in ("home", "draw", "away")}, "why": [text(x, 200) for x in why[:12]],
+            "created": time.time(), "closes": time.time() + 60 * TIP_MINUTES, "void": False, "match": None}
+
+
+def round_users(r):
+    return {r["home_user"], r["away_user"]}
+
+
+def link_matches(rounds, matches):
+    """Melyik mentett meccs melyik tippkörhöz tartozik. Kézzel is megadható, különben a két ember első meccse a nyitás után.
+    A meccs időpontja a vége utáni képeké, ezért a nyitás utáni pár percben készült még az előző meccsé."""
+    by_id, out = {m["id"]: m for m in matches}, {}
+    used = {r["match"] for r in rounds if r["match"] in by_id and not r["void"]}
+    local = lambda t: (datetime.fromtimestamp(t) + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M")
+    for i, r in enumerate(rounds):
+        if r["void"]:
+            continue
+        if r["match"] in by_id:
+            out[r["id"]] = by_id[r["match"]]
+            continue
+        end = next((local(x["created"]) for x in rounds[i + 1:] if not x["void"] and round_users(x) == round_users(r)), "9999")
+        hit = next((m for m in matches if m["id"] not in used and {m["home_user"], m["away_user"]} == round_users(r)
+                    and local(r["created"]) <= m["played_at"] < end), None)
+        if hit:
+            used.add(hit["id"])
+            out[r["id"]] = hit
+    return out
+
+
+def round_result(r, m):
+    """A nyertes tipp: home, draw vagy away, a tippkör szerinti oldalakkal. A tizenegyespárbaj győztese is győztes."""
+    h, a = m["home"], m["away"]
+    diff = h["goals"] - a["goals"] or (h.get("pens") or 0) - (a.get("pens") or 0)
+    if not diff:
+        return "draw"
+    return "home" if (m["home_user"] if diff > 0 else m["away_user"]) == r["home_user"] else "away"
+
+
+def tip_data(token=None):
+    """Minden, ami a tippes oldalakra kell. A többiek tippje csak a lezárás után látszik."""
+    data = load_all()
+    names, now = {p["id"]: p["name"] for p in data["players"]}, time.time()
+    with closing(db()) as con:
+        rounds = [{**json.loads(r["data"]), "id": r["id"]} for r in con.execute("SELECT * FROM rounds ORDER BY id")]
+        people = [dict(r) for r in con.execute("SELECT * FROM tipsters ORDER BY id")]
+        tips = [dict(r) for r in con.execute("SELECT * FROM tips")]
+    linked = link_matches(rounds, data["matches"])
+    me = next((p["id"] for p in people if token and p["token"] and hmac.compare_digest(p["token"], token)), None)
+    player = {p["id"]: next((k for k, n in names.items() if n.casefold() == p["name"].casefold()), None) for p in people}
+    score = {p["id"]: {"id": p["id"], "name": p["name"], "tips": 0, "hits": 0, "points": 0, "best": 0, "streak": 0} for p in people}
+    out = []
+    for r in rounds:
+        m = linked.get(r["id"])
+        result = round_result(r, m) if m else None
+        is_open = not r["void"] and not m and now < r["closes"]
+        mine = next((t["pick"] for t in tips if t["round"] == r["id"] and t["tipster"] == me), None)
+        picks = [t for t in tips if t["round"] == r["id"]]
+        if result:
+            for t in picks:
+                s = score[t["tipster"]]
+                win = t["pick"] == result
+                s["tips"] += 1
+                s["hits"] += win
+                s["points"] = round(s["points"] + (r["odds"][result] if win else 0), 2)
+                s["best"] = max(s["best"], r["odds"][result] if win else 0)
+                s["streak"] = s["streak"] + 1 if win else 0
+        own = player.get(me)
+        out.append({**{k: r[k] for k in ("id", "home_team", "away_team", "home_user", "away_user", "home_crest", "away_crest", "odds", "why", "void", "match")},
+                    "home_name": names.get(r["home_user"], "?"), "away_name": names.get(r["away_user"], "?"), "created": r["created"],
+                    "open": is_open, "left": max(0, round(r["closes"] - now)) if is_open else 0, "result": result, "mine": mine,
+                    "only": "home" if own == r["home_user"] else "away" if own == r["away_user"] else None,
+                    "played": {"id": m["id"], "home": m["home"]["goals"], "away": m["away"]["goals"], "flip": m["home_user"] != r["home_user"],
+                               "pens": m["home"].get("pens") is not None} if m else None,
+                    "tips": [{"name": score[t["tipster"]]["name"], **({} if is_open else {"pick": t["pick"]})} for t in picks]})
+    table = sorted(score.values(), key=lambda s: (-s["points"], -s["hits"], s["tips"], s["name"].casefold()))
+    return {"me": {"id": me, "name": score[me]["name"]} if me else None, "rounds": out[::-1][:60], "table": table}
+
+
+def join(name):
+    """Belépés névvel. Foglalt nevet csak akkor kaphat meg más telefon, ha a gazdája eszközét leválasztották."""
+    name, token = text(name, 20), secrets.token_hex(16)
+    if not name:
+        raise Bad("Írd be a neved")
+    with closing(db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        people = [dict(r) for r in con.execute("SELECT * FROM tipsters")]
+        old = next((p for p in people if p["name"].casefold() == name.casefold()), None)
+        if old and old["token"]:
+            raise Bad("Ezzel a névvel már tippel valaki. Ha te vagy az, de másik telefonnal, kérd a házigazdát, hogy válassza le a régit.")
+        if not old and len(people) >= 200:
+            raise Bad("Túl sok tippelő van")
+        if old:
+            con.execute("UPDATE tipsters SET token=? WHERE id=?", (token, old["id"]))
+        else:
+            con.execute("INSERT INTO tipsters(name,token) VALUES(?,?)", (name, token))
+    return token
+
+
+def place_tip(token, rid, pick):
+    now = tip_data(token)
+    r = next((x for x in now["rounds"] if x["id"] == rid), None)
+    if not now["me"]:
+        raise Bad("Előbb írd be a neved")
+    if not r or not r["open"]:
+        raise Bad("Erre a meccsre már nem lehet tippelni")
+    if pick not in ("home", "draw", "away"):
+        raise Bad("Ismeretlen tipp")
+    if r["only"] and pick != r["only"]:
+        raise Bad("A saját meccseden csak magadra tippelhetsz")
+    try:
+        with closing(db()) as con, con:
+            con.execute("INSERT INTO tips VALUES(?,?,?)", (rid, now["me"]["id"], pick))
+    except sqlite3.IntegrityError:
+        raise Bad("Erre a meccsre már tippeltél")
+
+
+def change_round(r, change, matches):
+    if change.get("close"):
+        r["closes"] = min(r["closes"], time.time())
+    elif change.get("extend"):
+        r["closes"] = max(r["closes"], time.time()) + 60 * TIP_MINUTES
+    elif type(change.get("void")) is bool:
+        r["void"] = change["void"]
+        r["closes"] = min(r["closes"], time.time())
+    elif "match" in change:
+        ok = {m["id"] for m in matches if {m["home_user"], m["away_user"]} == round_users(r)}
+        if change["match"] is not None and change["match"] not in ok:
+            raise Bad("Ezt a meccset nem ők játszották")
+        r["match"] = change["match"]
+        r["closes"] = min(r["closes"], time.time())
+    else:
+        raise Bad("Ismeretlen módosítás")
+    return r
 
 
 # ---------- képfelismerés ----------
@@ -651,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_BODY:
+        if n > (MAX_BODY if self.allowed() else TIP_BODY):
             self.close_connection = True
             raise Bad("Túl nagy feltöltés")
         try:
@@ -665,24 +824,33 @@ class Handler(BaseHTTPRequestHandler):
     def local(self):
         return self.client_address[0] == "127.0.0.1" and self.headers.get("Host") in {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 
-    def allowed(self):
-        # Más weboldal ne érhesse el a szervert a böngészőn keresztül, más eszköz pedig csak a kulcsos link megnyitása után.
+    def cookie(self, name):
+        hit = re.search(rf"(?:^|;\s*){name}=([0-9a-f]+)", self.headers.get("Cookie") or "")
+        return hit[1] if hit else ""
+
+    def foreign(self):  # más weboldal ne érhesse el a szervert a böngészőn keresztül
         origin = self.headers.get("Origin")
-        if origin and origin not in {"http://" + h for h in (self.headers.get("Host"), f"localhost:{PORT}", f"127.0.0.1:{PORT}") if h}:
-            return False
-        if self.local():
-            return True
-        cookie = re.search(r"(?:^|;\s*)fc_key=([0-9a-f]+)", self.headers.get("Cookie") or "")
-        return bool(cookie) and hmac.compare_digest(cookie[1], lan_key())
+        return bool(origin) and origin not in {"http://" + h for h in (self.headers.get("Host"), f"localhost:{PORT}", f"127.0.0.1:{PORT}") if h}
+
+    def allowed(self):  # más eszköz csak a kulcsos link megnyitása után férhet hozzá
+        return not self.foreign() and (self.local() or hmac.compare_digest(self.cookie("fc_key"), link_key("lan_key")))
+
+    def tipper(self, path):
+        """A tippelő link csak a tippes oldalt nyitja meg, a naplót nem."""
+        return ((self.command, path) in {("GET", "/tipp"), ("GET", "/style.css"), ("GET", "/api/tipp"), ("POST", "/api/tipp"), ("POST", "/api/tipp/join")}
+                or self.command == "GET" and bool(re.fullmatch(r"/art/[0-9a-f]{32}\.jpg-(home|away)crest", path))) \
+            and not self.foreign() and hmac.compare_digest(self.cookie("fc_tip"), link_key("tip_key"))
 
     def handle_all(self):
-        if self.command == "GET" and self.path.startswith("/k/") and hmac.compare_digest(self.path[3:].encode(), lan_key().encode()):
-            return self.reply(302, b"", extra={"Location": "/", "Set-Cookie": f"fc_key={lan_key()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"})
-        if not self.allowed():
+        path = self.path.split("?")[0]
+        for prefix, name, cookie, to in (("/k/", "lan_key", "fc_key", "/"), ("/t/", "tip_key", "fc_tip", "/tipp")):
+            if self.command == "GET" and path.startswith(prefix) and hmac.compare_digest(path[3:].encode(), link_key(name).encode()):
+                return self.reply(302, b"", extra={"Location": to, "Set-Cookie": f"{cookie}={link_key(name)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"})
+        if not self.allowed() and not self.tipper(path):
             self.close_connection = True
             return self.reply(403, {"error": "Tiltott kérés"})
         try:
-            self.route(self.command, self.path.split("?")[0])
+            self.route(self.command, path)
         except Bad as e:
             self.reply(400, {"error": str(e)})
         except (AttributeError, TypeError, KeyError) as e:
@@ -763,12 +931,49 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Legalább két játékos kell")
             if method == "DELETE" and any(pid in c["players"] for c in data["cups"]):
                 raise Bad("Aki kupában szerepel, az nem törölhető")
+            if method == "DELETE" and any(pid in (r["home_user"], r["away_user"]) for r in tip_data()["rounds"]):
+                raise Bad("Akinek a meccsére tippeltek, az nem törölhető")
             with closing(db()) as con, con:
                 if method == "PUT":
                     con.execute("UPDATE players SET name=? WHERE id=?", (player_name(con, self.body().get("name"), pid), pid))
                 else:
                     con.execute("DELETE FROM players WHERE id=?", (pid,))
             return self.reply(200, {"id": pid})
+        if (method, path) == ("POST", "/api/tipp/join"):
+            token = join(self.body().get("name"))
+            return self.reply(200, tip_data(token), extra={"Set-Cookie": f"fc_who={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"})
+        if (method, path) == ("POST", "/api/tipp"):
+            body = self.body()
+            place_tip(self.cookie("fc_who"), body.get("round"), body.get("pick"))
+            return self.reply(200, tip_data(self.cookie("fc_who")))
+        if (method, path) == ("POST", "/api/rounds"):
+            with closing(db()) as con, con:
+                new = clean_round(con, self.body())
+                for r in con.execute("SELECT * FROM rounds").fetchall():  # egyszerre egy meccsre lehet tippelni
+                    old = json.loads(r["data"])
+                    if old["closes"] > time.time():
+                        con.execute("UPDATE rounds SET data=? WHERE id=?", (json.dumps({**old, "closes": time.time()}, ensure_ascii=False), r["id"]))
+                rid = con.execute("INSERT INTO rounds(data) VALUES(?)", (json.dumps(new, ensure_ascii=False),)).lastrowid
+            return self.reply(201, {"id": rid})
+        hit = re.fullmatch(r"/api/rounds/(\d{1,15})", path)
+        if hit and method == "PUT":
+            matches = load_all()["matches"]
+            with closing(db()) as con, con:
+                row = con.execute("SELECT data FROM rounds WHERE id=?", (int(hit[1]),)).fetchone()
+                if not row:
+                    return self.reply(404, {"error": "Nincs ilyen tippkör"})
+                r = change_round(json.loads(row["data"]), self.body(), matches)
+                con.execute("UPDATE rounds SET data=? WHERE id=?", (json.dumps(r, ensure_ascii=False), int(hit[1])))
+            return self.reply(200, {"id": int(hit[1])})
+        hit = re.fullmatch(r"/api/tipsters/(\d{1,15})", path)
+        if hit and method in ("PUT", "DELETE"):
+            with closing(db()) as con, con:
+                if method == "PUT":  # a telefon leválasztása: a névvel új eszközről is be lehet lépni
+                    con.execute("UPDATE tipsters SET token=NULL WHERE id=?", (int(hit[1]),))
+                else:
+                    con.execute("DELETE FROM tips WHERE tipster=?", (int(hit[1]),))
+                    con.execute("DELETE FROM tipsters WHERE id=?", (int(hit[1]),))
+            return self.reply(200, {"id": int(hit[1])})
         if (method, path) == ("POST", "/api/cups"):
             with closing(db()) as con, con:
                 cup = clean_cup(con, self.body())
@@ -815,7 +1020,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def get(self, path):
         if path == "/api/data":
-            return self.reply(200, {**load_all(), "lan": lan_url() if self.local() else None})
+            return self.reply(200, {**load_all(), "lan": f"{lan_url()}/k/{link_key('lan_key')}" if self.local() and lan_url() else None})
+        if path == "/api/tipp":
+            base = lan_url() if self.local() else "http://" + (self.headers.get("Host") or "")
+            return self.reply(200, {**tip_data(self.cookie("fc_who")), "url": f"{base}/t/{link_key('tip_key')}" if base and self.allowed() else None})
         if path == "/api/watch":
             return self.reply(200, watch_info())
         hit = re.fullmatch(r"/api/drafts/(\d{1,15})", path)
@@ -825,7 +1033,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, json.loads(row["data"])) if row else self.reply(404, {"error": "Ez a kiolvasás már nincs meg"})
         if path == "/api/export":
             name = f"fc-naplo-{datetime.now():%Y-%m-%d}.json"
-            return self.reply(200, json.dumps(load_all(), ensure_ascii=False, indent=1).encode(), "application/json",
+            tips = tip_data()
+            return self.reply(200, json.dumps({**load_all(), "tips": {"rounds": tips["rounds"], "table": tips["table"]}}, ensure_ascii=False, indent=1).encode(), "application/json",
                               {"Content-Disposition": f'attachment; filename="{name}"'})
         if path.startswith("/api/jobs/"):
             return self.reply(200, jobs.get(path[10:], {"status": "error", "error": "A feldolgozás megszakadt"}))
@@ -833,8 +1042,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, (IMAGES / path[8:]).read_bytes(), "image/jpeg")
         if ART_RE.match(path) and (ART / path[5:]).is_file():
             return self.reply(200, (ART / path[5:]).read_bytes(), "image/jpeg")
-        name = "index.html" if path == "/" else path[1:]
-        if name in ("index.html", "app.js", "style.css"):
+        name = {"/": "index.html", "/tipp": "tipp.html"}.get(path, path[1:])
+        if name in ("index.html", "tipp.html", "app.js", "style.css"):
             f = STATIC / name
             return self.reply(200, f.read_bytes(), TYPES[f.suffix])
         self.reply(404, {"error": "Nincs ilyen oldal"})
