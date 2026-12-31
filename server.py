@@ -34,6 +34,9 @@ MAX_IMAGES = 60
 AUTO_WINDOW = 6 * 3600  # ennél régebbi elkapott képeket magától nem olvas ki
 BACKUPS = 14
 TIP_MINUTES = 5  # ennyi ideig lehet tippelni, ha nem hosszabbítják meg
+SITE = DATA / "site"  # a nyilvános oldal fájljai, egyben a feltöltött git tároló
+SITE_REPO = os.environ.get("FC_SITE_REPO", "olioe01/nemzeti-kanape")
+SITE_REMOTE = os.environ.get("FC_SITE_REMOTE", f"https://github.com/{SITE_REPO}.git")
 GROUP_GAP = 300  # ennyi másodperc szünet után új meccsnek számít
 CLAUDE = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
 IMG_RE = re.compile(r"^[0-9a-f]{32}\.jpg$")
@@ -148,6 +151,93 @@ def load_all():
         m["away_user"] = away_user(m)
     return {"matches": matches, "auto": s.get("auto") == "1", "players": players, "cups": cups,
             "teamStats": TEAM_STATS, "extraStats": list(EXTRA_STATS.values()), "playerStats": PLAYER_STATS}
+
+
+# ---------- nyilvános oldal ----------
+publishing = threading.Lock()
+
+
+def site_info(con):
+    s = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings WHERE key LIKE 'site_%'")}
+    owner, name = SITE_REPO.split("/")
+    return {"url": f"https://{owner}.github.io/{name}/", "at": float(s["site_at"]) if "site_at" in s else None,
+            "matches": int(s.get("site_matches", 0))}
+
+
+def site_data():
+    """Ami kikerül a netre. Tételes lista: új mező csak akkor lesz nyilvános, ha ide is bekerül."""
+    data, art, missing = load_all(), set(), set()
+
+    def side(t):
+        return {**{k: t.get(k) for k in ("team", "goals", "pens")}, "players": [
+            {**{k: p.get(k) for k in ("name", "pos", "rating", "goals", "assists", "ovr", "full", "potm", "stats")},
+             "card": bool(p.get("card")), "face": use(p.get("face"))} for p in t["players"]]}
+
+    def use(name):
+        if name and (ART / name).is_file():
+            art.add(name)
+            return name
+        return None
+
+    matches = []
+    for m in data["matches"]:
+        header = (m.get("art") or {}).get("header")
+        for kind in ("homecrest", "awaycrest") if header else ():
+            if not use(f"{header}-{kind}"):
+                missing.add(f"{header}-{kind}")
+        matches.append({**{k: m.get(k) for k in ("id", "played_at", "home_user", "away_user", "clock", "events", "stats")},
+                        "home": side(m["home"]), "away": side(m["away"]), "art": {"header": header} if header else None, "images": [], "notes": ""})
+    tips = [{k: t[k] for k in ("name", "points", "hits", "tips")} for t in tip_data()["table"] if t["tips"]]
+    return {"matches": matches, "players": data["players"], "cups": data["cups"], "tips": tips, "noart": sorted(missing), "at": int(time.time()),
+            "teamStats": TEAM_STATS, "extraStats": list(EXTRA_STATS.values()), "playerStats": PLAYER_STATS}, art
+
+
+def build_site():
+    data, art = site_data()
+    (SITE / "art").mkdir(parents=True, exist_ok=True)
+    wanted = {n.replace(".jpg-", "-") + ".jpg": n for n in art}
+    for old in (SITE / "art").iterdir():
+        if old.name not in wanted:
+            old.unlink()
+    for name, src in wanted.items():
+        if not (SITE / "art" / name).exists():
+            shutil.copyfile(ART / src, SITE / "art" / name)
+    version = secrets.token_hex(4)
+    for f in (STATIC / "app.js", STATIC / "style.css", STATIC / "site/site.js", STATIC / "site/site.css"):
+        shutil.copyfile(f, SITE / f.name)
+    (SITE / "index.html").write_text((STATIC / "site/index.html").read_text("utf-8").replace("VERSION", version), "utf-8")
+    (SITE / "data.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    (SITE / ".nojekyll").touch()
+    return len(data["matches"])
+
+
+def publish():
+    """Elkészíti a nyilvános oldalt, és feltölti a GitHubra."""
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(SITE), *args], capture_output=True, text=True, timeout=180, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        if r.returncode:
+            print("Közzététel:", r.stderr.strip(), file=sys.stderr)
+            raise Bad("Nem sikerült feltölteni. Van internet? A részletek a terminálban vannak.")
+        return r.stdout
+
+    if not publishing.acquire(blocking=False):
+        raise Bad("Már folyamatban van egy közzététel")
+    try:
+        SITE.mkdir(exist_ok=True)
+        if not (SITE / ".git").exists():  # enélkül a napló saját tárolójába mentene
+            git("init", "-q", "-b", "main")
+            git("remote", "add", "origin", SITE_REMOTE)
+        count = build_site()
+        git("add", "-A")
+        git("-c", "user.name=Nemzeti Kanapé", "-c", "user.email=noreply@github.com", "commit", "-q", "-m", f"{datetime.now():%Y-%m-%d %H:%M}")
+        git("push", "-q", "origin", "main")
+        with closing(db()) as con, con:
+            con.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)", [("site_at", str(time.time())), ("site_matches", str(count))])
+            return site_info(con)
+    except subprocess.TimeoutExpired:
+        raise Bad("A feltöltés túl sokáig tartott, próbáld újra")
+    finally:
+        publishing.release()
 
 
 # ---------- a figyelő által elkapott képek ----------
@@ -1082,6 +1172,9 @@ class Handler(BaseHTTPRequestHandler):
                     con.execute("DELETE FROM tips WHERE tipster=?", (int(hit[1]),))
                     con.execute("DELETE FROM tipsters WHERE id=?", (int(hit[1]),))
             return self.reply(200, {"id": int(hit[1])})
+        if (method, path) == ("POST", "/api/publish"):
+            self.body()
+            return self.reply(200, publish())
         if (method, path) == ("POST", "/api/cups"):
             with closing(db()) as con, con:
                 cup = clean_cup(con, self.body())
@@ -1128,7 +1221,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def get(self, path):
         if path == "/api/data":
-            return self.reply(200, {**load_all(), "lan": f"{lan_url()}/k/{link_key('lan_key')}" if self.local() and lan_url() else None})
+            with closing(db()) as con:
+                site = site_info(con)
+            return self.reply(200, {**load_all(), "site": site, "lan": f"{lan_url()}/k/{link_key('lan_key')}" if self.local() and lan_url() else None})
         if path == "/api/tipp":
             base = lan_url() if self.local() else "http://" + (self.headers.get("Host") or "")
             return self.reply(200, {**tip_data(self.cookie("fc_who")), "url": f"{base}/t/{link_key('tip_key')}" if base and self.allowed() else None})

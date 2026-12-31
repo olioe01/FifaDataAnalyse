@@ -11,7 +11,10 @@ const localNow = (t = Date.now()) => { const d = new Date(t); return new Date(d 
 let D = { all: [], players: [], matches: [], names: ['', ''] }, draft = null, busy = false, dirty = false;
 const filter = { n: '0', team: '' }, pf = { q: '', user: '', line: '', min: '1', sort: 'goals', dir: -1 };
 
+// A nyilvános oldalon (static/site) nincs szerver: az adat egy fájl, a képek a mellette lévő mappában vannak.
+const SITE = window.FC_SITE, artUrl = p => SITE ? 'art/' + p.replace(/\.jpg-(\w+)$/, '-$1.jpg') : '/art/' + p;
 async function api(method, url, body) {
+  if (SITE) { if (method + url !== 'GET/api/data') throw Error('Ez az oldal csak olvasható'); const d = await (await fetch('data.json?v=' + SITE)).json(); d.noart.forEach(p => badArt.add('/art/' + p)); return d; }
   let r;
   try { r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) }); }
   catch { throw Error('A szerver nem elérhető. Fut a server.py?'); }
@@ -29,6 +32,7 @@ async function load() {
   const names = new Set, teams = new Set;
   for (const m of D.all) for (const s of SIDES) { teams.add(m[s].team); m[s].players.forEach(p => names.add(p.name)); }
   indexArt();
+  if (SITE) return;
   const fill = (id, v) => $(id).innerHTML = [...v].sort((a, b) => a.localeCompare(b, 'hu')).map(x => `<option value="${esc(x)}">`).join('');
   fill('#dl-names', names); fill('#dl-teams', teams); fill('#dl-tstats', [...D.teamStats, ...D.extraStats]); fill('#dl-pstats', D.playerStats);
 }
@@ -89,9 +93,9 @@ function artOf(ms) {
 }
 const faceOf = (name, team, from = faces) => from.get(fkey(name || '', team || '')) || {};
 const initials = n => (n || '?').split(/[\s.]+/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase();
-const face = (name, team, cls = '') => { const f = faceOf(name, team); return `<span class="face ${cls}" title="${esc(f.full || name)}"><b>${esc(initials(name))}</b>${f.src ? `<img class="art" src="/art/${f.src}" alt="">` : ''}</span>`; };
+const face = (name, team, cls = '') => { const f = faceOf(name, team); return `<span class="face ${cls}" title="${esc(f.full || name)}"><b>${esc(initials(name))}</b>${f.src ? `<img class="art" src="${artUrl(f.src)}" alt="">` : ''}</span>`; };
 const crestSrc = (team, from = crests) => (from.get(key(team)) || []).find(c => !badArt.has('/art/' + c)); // a legfrissebb jó kép
-const crest = (team, cls = '') => { const c = crestSrc(team); return `<span class="crest ${cls}">${c ? `<img class="art" data-crest="${esc(team)}" src="/art/${c}" alt="">` : ''}</span>`; };
+const crest = (team, cls = '') => { const c = crestSrc(team); return `<span class="crest ${cls}">${c ? `<img class="art" data-crest="${esc(team)}" src="${artUrl(c)}" alt="">` : ''}</span>`; };
 // Kivágás CSS-sel, külön fájl nélkül (nagyobb ábrákhoz)
 const cut = (img, [x, y, w, h], label) => `<div class="cut" role="img" aria-label="${esc(label)}" style="aspect-ratio:${w}/${h};background-image:url(/images/${img});background-size:${192000 / w}% ${108000 / h}%;background-position:${100 * x / (1920 - w)}% ${100 * y / (1080 - h)}%"></div>`;
 const grade = r => r == null ? 'none' : r > 8 ? 'top' : r > 7 ? 'good' : r > 6 ? 'mid' : r > 5 ? 'low' : 'bad';
@@ -129,6 +133,7 @@ async function makeArt(path) {
 const made = new Map;
 document.addEventListener('error', e => {
   const t = e.target; if (!t.matches?.('img.art') || t.dataset.tried) return;
+  if (SITE) return t.remove();
   const path = new URL(t.src).pathname; t.dataset.tried = 1; t.style.visibility = 'hidden';
   if (!made.has(path)) { const job = artQueue.then(() => makeArt(path)); made.set(path, job); artQueue = job.catch(() => 0); }
   made.get(path).then(url => { t.src = url; t.style.visibility = ''; }, () => {
@@ -792,7 +797,7 @@ function eveningPage(id) {
   const i = ev[id] ? +id : ev.length - 1; setTimeout(() => drawEvening(ev[i]).catch(x => toast('Nem sikerült a kép: ' + x.message)));
   return `<div class="row between"><h1>Esti összefoglaló</h1><div class="row filters"><select data-evening aria-label="Alkalom">${ev.map((e, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${esc(day(e[0]))}, ${e.length} meccs</option>`).reverse().join('')}</select><button class="primary" id="evsave" disabled>Kép letöltése</button></div></div><section class="card"><canvas id="evening" role="img" aria-label="Az este összefoglaló képe"></canvas></section>`;
 }
-async function artImg(path) { if (!path) return null; try { return await loadImg('/art/' + path); } catch { try { const p = '/art/' + path; if (!made.has(p)) { const j = artQueue.then(() => makeArt(p)); made.set(p, j); artQueue = j.catch(() => 0); } return await loadImg(await made.get(p)); } catch { return null; } } }
+async function artImg(path) { if (!path) return null; try { return await loadImg(artUrl(path)); } catch { if (SITE) return null; try { const p = '/art/' + path; if (!made.has(p)) { const j = artQueue.then(() => makeArt(p)); made.set(p, j); artQueue = j.catch(() => 0); } return await loadImg(await made.get(p)); } catch { return null; } } }
 async function drawEvening(ms) {
   const c = $('#evening'), g = c.getContext('2d'), X = 60, WD = 1080, css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim(), N = D.names;
   const games = playerRows(ms).flatMap(p => p.games).filter(x => x.rating != null), pts = x => x.rating * 10 + x.goals * 3 + x.assists * 2 + (x.potm ? 5 : 0);
@@ -1575,7 +1580,7 @@ function newsPage(id) {
   if (pdf) return printPage(+pdf[1]); setTimeout(hangPhotos);
   if (id && !/^e\d+$/.test(id)) return article(id);
   const i = id && ev[+id.slice(1)] ? +id.slice(1) : ev.length - 1, best = ev[i].map(m => newsroom().get(m.id)).sort((a, b) => b.value - a.value || b.m.id - a.m.id)[0];
-  return `<div class="row between"><span class="muted">Minden este új lapszám.</span><div class="row filters"><select data-issue aria-label="Lapszám">${ev.map((e, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${k + 1}. szám, ${esc(day(e[0]))}</option>`).reverse().join('')}</select><button type="button" data-poster="${best.m.id}">Címlap képként</button><a class="btn primary" href="#ujsag/e${i}/pdf">Egész lapszám PDF-ben</a></div></div>${frontPage(i)}`;
+  return `<div class="row between"><span class="muted">Minden este új lapszám.</span><div class="row filters"><select data-issue aria-label="Lapszám">${ev.map((e, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${k + 1}. szám, ${esc(day(e[0]))}</option>`).reverse().join('')}</select><button type="button" data-poster="${best.m.id}">Címlap képként</button>${publishBtn()}<a class="btn primary" href="#ujsag/e${i}/pdf">Egész lapszám PDF-ben</a></div></div>${frontPage(i)}`;
 }
 function frontPage(i) {
   const ev = evenings(D.all), ms = ev[i], news = newsroom(), all = ms.map(m => news.get(m.id)).sort((a, b) => b.value - a.value || b.m.id - a.m.id), [first, ...rest] = all, link = (a, t) => `<a href="#ujsag/${a.m.id}">${t}</a>`;
@@ -1743,10 +1748,19 @@ function match(id) {
   ${m.images.length ? `<section class="card"><details><summary>Képernyőképek (${m.images.length})</summary>${thumbs(m.images)}</details></section>` : ''}`;
 }
 const thumbs = im => `<div class="thumbs">${im.map(i => `<a href="/images/${i}" target="_blank"><img class="art" loading="lazy" src="/art/${i}-thumb" alt="Képernyőkép a meccsről"></a>`).join('')}</div>`;
+/* nyilvános oldal */
+const siteNews = () => { const p = D.site, n = D.all.length - (p.matches ?? 0); return !p.at ? 'Még nem volt közzétéve.' : `Utoljára: ${date(p.at * 1000)}.${n > 0 ? ` Azóta ${n} új meccs van, ez még nincs kint.` : ''}`; };
+const publishBtn = () => D.site ? `<button type="button" data-publish title="${esc(siteNews())}">Közzététel a neten</button>` : '';
+const siteCard = () => D.site ? `<section class="card"><h2>Nyilvános oldal</h2><p class="muted">Cikkek, Élő-ranglista és öv, bárhonnan elérhető. Csak akkor változik, amikor közzéteszed, és akkor is megy, ha ez a gép ki van kapcsolva. Bárki megnézheti, akinél megvan a cím.</p><p><a href="${esc(D.site.url)}" target="_blank" rel="noopener">${esc(D.site.url)}</a></p><div class="row">${publishBtn()}<span class="muted small">${esc(siteNews())}</span></div></section>` : '';
+async function publish(b) {
+  const t = b.textContent; b.disabled = true; b.textContent = 'Feltöltés…';
+  try { D.site = await api('POST', '/api/publish', {}); render(); toast('Kint van. Egy-két perc, és a nyilvános oldalon is látszik.'); }
+  catch (e) { b.disabled = false; b.textContent = t; toast(e.message); }
+}
 const settings = () => `<h1>Beállítások</h1><section class="card"><h2>Játékosok</h2><p class="muted">Akik nálatok játszanak. Kettőnél több embernél az oldalak tetején választható ki, kinek a meccsei látszanak.</p><div class="people">${D.players.map(p => { const n = D.all.filter(m => m.home_user === p.id || m.away_user === p.id).length; return `<form class="row" data-person="${p.id}"><input name="name" maxlength="30" required aria-label="Név" value="${esc(p.name)}"><button class="primary">Átnevezés</button>${n || !many() ? `<span class="muted small">${n} meccs</span>` : `<button type="button" class="danger" data-unperson="${p.id}">Törlés</button>`}</form>`; }).join('')}<form class="row" data-person=""><input name="name" maxlength="30" required aria-label="Új játékos neve" placeholder="Új játékos neve"><button class="primary">Hozzáadás</button></form></div></section>
   ${D.lan ? `<section class="card"><h2>Megnyitás iPadről vagy telefonról</h2><p class="muted">Ugyanazon a Wi-Fin írd be ezt a címet a böngészőbe. Elég egyszer, az eszköz megjegyzi. Akinek odaadod, szerkeszteni is tud.</p><p style="font-size:1.2em;overflow-wrap:anywhere;user-select:all"><strong>${esc(D.lan)}</strong></p></section>` : ''}
   ${D.auto == null ? '' : `<section class="card"><h2>Automatikus kiolvasás</h2><label><input type="checkbox" id="auto" ${D.auto ? 'checked' : ''}> Az elkapott meccseket magától olvassa ki</label><p class="muted" style="margin-bottom:0">Öt perccel az utolsó elkapott kép után indul, meccsenként egyszer. A Claude-keretedet fogyasztja, és a képeket elküldi az Anthropicnak. Menteni továbbra is te mented.</p></section>`}
-  <section class="card"><h2>Biztonsági mentés</h2><p class="muted">Naponta magától készül egy másolat az adatbázisról a <code>data/backup</code> mappába. Itt az összes meccs adata egy JSON-fájlban, képek nélkül.</p><a class="btn" href="/api/export">Letöltés</a></section>
+  ${siteCard()}<section class="card"><h2>Biztonsági mentés</h2><p class="muted">Naponta magától készül egy másolat az adatbázisról a <code>data/backup</code> mappába. Itt az összes meccs adata egy JSON-fájlban, képek nélkül.</p><a class="btn" href="/api/export">Letöltés</a></section>
   <section class="card"><h2>Leállítás</h2><p class="muted">Leállítja a szervert, és fél-egy percen belül a figyelő is kilép.</p><button id="quit">FC Napló leállítása</button></section>`;
 
 /* ---------- tippek ---------- */
@@ -1786,7 +1800,7 @@ async function pollTips() {
   tickTips();
 }
 function tickTips() { const r = T?.rounds[0], e = $('#tipleft'); if (!e || !r?.open) return; const s = Math.max(0, Math.round(r.left - (Date.now() - tipAt) / 1000)); e.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (!s) pollTips(); }
-setInterval(pollTips, 3000); setInterval(tickTips, 1000);
+if (!SITE) { setInterval(pollTips, 3000); setInterval(tickTips, 1000); }
 function oddsPreview() {
   const { a, b, ta, tb } = tipForm; if (!ta.trim() || !tb.trim()) return '<p class="muted" style="margin:0">Írd be mindkét csapatot, és itt lesznek az oddsok.</p>';
   const o = outlook(a, b, knownTeam(ta), knownTeam(tb)), known = teamOvrs(), miss = [ta, tb].filter(t => !known.has(key(t)));
@@ -1866,7 +1880,7 @@ async function pollWatch() {
     if ($('#inbox')) $('#inbox').innerHTML = inbox();
   } catch { /* a szerver épp nem elérhető, a következő kör újrapróbálja */ }
 }
-setInterval(pollWatch, 5000); pollWatch();
+if (!SITE) { setInterval(pollWatch, 5000); pollWatch(); }
 
 /* ---------- űrlap ---------- */
 function lastUsers() { // a kiválasztott páros, különben akik legutóbb játszottak
@@ -1977,6 +1991,7 @@ document.addEventListener('click', async e => {
   else if ('sound' in d) { sound = !sound; t.textContent = sound ? 'Hang ki' : 'Hang be'; try { localStorage.setItem('fc-sound', sound ? '1' : '0'); } catch { /* csak eddig a betöltésig él */ } if (sound) jingle(1); }
   else if (d.print) printIssue(+d.print);
   else if (d.live) playLive(+d.live);
+  else if (d.publish != null) publish(t);
   else if (d.poster) { t.disabled = true; poster(+d.poster).catch(x => toast('Nem sikerült a kép: ' + x.message)).finally(() => t.disabled = false); }
   else if (d.player) togglePlayer(t);
   else if (d.who) { setView(+d.who, null); render(); scrollTo(0, 0); }
@@ -2058,4 +2073,4 @@ function render() {
   }
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
-load().then(render).catch(e => { main.innerHTML = `<section class="card"><h1>Nem sikerült betölteni</h1><p>${esc(e.message)}</p></section>`; });
+if (!SITE) load().then(render).catch(e => { main.innerHTML = `<section class="card"><h1>Nem sikerült betölteni</h1><p>${esc(e.message)}</p></section>`; });

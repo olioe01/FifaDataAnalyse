@@ -3,6 +3,7 @@ import base64
 import http.client
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -12,6 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 os.environ["FC_DATA"] = tempfile.mkdtemp(prefix="fcnaplo-test-")
+os.environ["FC_SITE_REMOTE"] = os.path.join(os.environ["FC_DATA"], "tavoli.git")  # a tesztek sosem tölthetnek fel a netre
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server  # noqa: E402
 
@@ -140,6 +142,32 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/data", headers={"Origin": "http://evil.example"})[0], 403)
         self.assertEqual(self.call("GET", "/api/data", headers={"Host": "evil.example"})[0], 403)
         self.assertEqual(self.call("GET", "/../server.py")[0], 404)
+
+    def test_publish(self):
+        """A nyilvános csomagban semmi olyan nem lehet, ami nincs kifejezetten kiválasztva."""
+        subprocess.run(["git", "init", "-q", "--bare", server.SITE_REMOTE], check=True)
+        head = "b" * 32 + ".jpg"
+        (server.ART / f"{head}-homecrest").write_bytes(b"x")
+        home = {"team": "A", "goals": 2, "gamer": "TitkosGamer", "players": [{"name": "P", "rating": 7, "goals": 2, "card": head, "face": head + "-face"}]}
+        mid = self.call("POST", "/api/matches", match(home=home, notes="titkos jegyzet", art={"header": head}))[1]["id"]
+        try:
+            status, info = self.call("POST", "/api/publish", {})
+            self.assertEqual((status, info["matches"]), (200, len(server.load_all()["matches"])))
+            show = lambda *a: subprocess.run(["git", "-C", server.SITE_REMOTE, *a], capture_output=True, check=True).stdout.decode()
+            files = show("ls-tree", "-r", "--name-only", "main").split()
+            self.assertEqual(sorted(f for f in files if not f.startswith("art/")), [".nojekyll", "app.js", "data.json", "index.html", "site.css", "site.js", "style.css"])
+            self.assertEqual([f for f in files if f.startswith("art/")], [f"art/{'b' * 32}-homecrest.jpg"])
+            raw = show("show", "main:data.json")
+            for secret in ("TitkosGamer", "gamer", "titkos jegyzet", "lan", server.link_key("lan_key"), server.link_key("tip_key")):
+                self.assertNotIn(f'"{secret}"', raw)
+                self.assertNotIn(secret if len(secret) > 5 else "\0", raw)
+            m = next(m for m in json.loads(raw)["matches"] if m["id"] == mid)
+            self.assertEqual((m["home"]["goals"], m["home"]["players"][0]["face"], m["home"]["players"][0]["card"]), (2, None, True))
+            self.assertEqual(self.call("GET", "/api/data")[1]["site"]["matches"], info["matches"])
+            self.assertEqual(self.call("POST", "/api/publish", {})[0], 200)  # másodszorra is megy
+            self.assertEqual(self.call("POST", "/api/publish", {}, {"Origin": "http://evil.example"})[0], 403)
+        finally:
+            self.call("DELETE", f"/api/matches/{mid}")
 
     def test_capture_to_match(self):
         for _ in range(2):

@@ -1,0 +1,21 @@
+/* A nyilvános oldal kinézete: újság. A style.css után töltődik, a színeket és a kereteket írja át. */
+:root{color-scheme:light;--ink:#16130f;--red:#b3131b;--page:#f4efe3;--surface:transparent;--solid:#fbf8f0;--panel:#e9e1ce;--line:#cfc6b2;--text:#16130f;--muted:#6b6253;--accent:#b3131b;--on-accent:#fff;--draw:#8d8471;--bad:#b3131b;--good:#2b7a3d;--badr:#b3131b}
+body{background:var(--page);font:16px/1.5 Georgia,"Times New Roman",serif}
+header{display:block;padding:0;background:var(--red);border:0;text-align:center}
+.brand{display:block;color:#fff;text-decoration:none;font-size:clamp(40px,8.5vw,92px);font-weight:700;font-style:italic;line-height:1;letter-spacing:-.025em;padding:20px 12px 18px}
+nav{justify-content:center;gap:0;background:var(--ink)} nav a{color:#e9e1ce;font-size:16px;padding:11px 18px;border-radius:0} nav a:hover{color:#fff} nav a.on{color:#fff;box-shadow:inset 0 -4px var(--red)}
+#strip{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:thin} #strip a{flex:1 0 auto;display:grid;justify-items:center;gap:2px;padding:9px 16px;border-right:1px solid var(--line);color:inherit;text-decoration:none} #strip a:hover{background:var(--panel)} #strip small{color:var(--muted);font-size:13px} #strip span{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
+main{max-width:1120px;padding:18px 24px 40px;gap:26px} main h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.01em} h2{font-size:22px;line-height:1.2}
+.card{border:0;border-top:3px double var(--ink);border-radius:0;padding:16px 0 0} a{color:var(--red)} .btn{border-radius:3px}
+.dateline{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 20px;font-size:15px;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:10px} .dateline .row{gap:4px 18px}
+.toplist{display:flex;flex-wrap:wrap;gap:6px 26px;color:inherit;text-decoration:none;font-variant-numeric:tabular-nums} .toplist small{color:var(--muted)} .toplist:hover b{text-decoration:underline}
+.up{color:var(--good)} .down{color:var(--red)} .up,.down{white-space:nowrap;font-size:.9em}
+.paper{padding:0;margin:0;background:none;overflow:visible} .paper .mast{display:none} .artnav a[href^="#meccs"]{display:none}
+.stand td{padding-block:11px;font-size:17px} .pts{font-weight:700;font-size:21px!important;font-variant-numeric:tabular-nums} .fm{display:flex;gap:3px} .fm i{font:700 11px/22px system-ui,"Segoe UI",sans-serif;width:22px;text-align:center;color:#fff;background:var(--draw)} .fm .w{background:var(--good)} .fm .l{background:var(--red)}
+.chart svg{min-width:680px} svg text{font-size:13px}
+.swaps{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:0 32px} .swaps>div{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:9px 0} .swaps a,.issuebox li a{color:inherit;text-decoration:none;display:grid} .swaps a:hover b,.issuebox li a:hover b{text-decoration:underline} .swaps small,.issuebox small{color:var(--muted)}
+.issuebox .row{align-items:baseline} .issuebox h2{margin:0 0 6px} .issuebox h2 a{color:inherit;text-decoration:none} .issuebox h2 small{font-weight:400;font-size:16px} .issuebox ul{list-style:none;margin:0;padding:0;columns:2;column-gap:36px} .issuebox li{break-inside:avoid;padding:8px 0;border-bottom:1px solid var(--line)}
+#foot{border-top:1px solid var(--line);color:var(--muted);font-size:14px;text-align:center;padding:16px 20px 26px}
+.printing .paper .mast{display:flex} .printing .issue .paper{background:#f4efe3;padding:0 18px 14px} .printing .issue .mast{margin:0 -18px 14px}
+@media(max-width:700px){main{padding:14px 16px 32px} nav a{padding:10px 11px;font-size:15px} .issuebox ul{columns:1} .swaps{grid-template-columns:minmax(0,1fr)}}
+@media print{#strip,#foot{display:none}}
