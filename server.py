@@ -89,6 +89,11 @@ def init():
         con.execute("INSERT OR IGNORE INTO settings VALUES('auto','1')")
         # AUTOINCREMENT: törölt játékos azonosítóját nem kaphatja meg más
         con.execute("CREATE TABLE IF NOT EXISTS players(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+        if "player" not in {c["name"] for c in con.execute("PRAGMA table_info(tipsters)")}:  # eleinte szabadon beírt névvel lehetett tippelni
+            con.execute("ALTER TABLE tipsters ADD COLUMN player INTEGER")
+            names = {p["name"].casefold(): p["id"] for p in con.execute("SELECT * FROM players")}
+            for t in con.execute("SELECT * FROM tipsters").fetchall():
+                con.execute("UPDATE tipsters SET player=? WHERE id=?", (names.get(t["name"].casefold()), t["id"]))
         if not con.execute("SELECT 1 FROM players").fetchone():  # a kétfős változat két neve
             old = {r["key"]: r["value"] for r in con.execute("SELECT * FROM settings WHERE key IN ('name1','name2')")}
             con.executemany("INSERT INTO players VALUES(?,?)", [(0, old.get("name1", "Én")), (1, old.get("name2", "Barátom"))])
@@ -310,6 +315,61 @@ def clean_cup(con, c):
 
 
 # ---------- tippek ----------
+GOALS = ["0-4", "5-6", "7-8", "9-"]
+YELLOWS = ["0-1", "2-3", "4-"]
+span = lambda s: f"{s[:-1]} vagy több" if s.endswith("-") else s.replace("-", "–")
+MARKETS = {  # a győztesen kívüli tippek: csoport, felirat
+    **{f"goals:{g}": ("Hány gól lesz?", span(g)) for g in GOALS},
+    **{f"yellow:{y}": ("Hány sárga lap?", span(y)) for y in YELLOWS},
+    "red": ("Mi történik?", "Lesz piros lap"), "early": ("Mi történik?", "Gól az első 10 percben"), "late": ("Mi történik?", "Gól a 85. perctől"),
+    "hattrick": ("Mi történik?", "Valaki mesterhármast lő"), "penalty": ("Mi történik?", "Gól tizenegyesből"), "injury": ("Mi történik?", "Valaki lesérül"),
+    "zero": ("Mi történik?", "Valaki gól nélkül marad"), "rout": ("Mi történik?", "Legalább 4 gól különbség"), "extra": ("Mi történik?", "Hosszabbítás lesz")}
+
+
+def market_won(key, m):
+    """Bejött-e a tipp. None: a mentett adatokból nem derül ki, ilyenkor a tipp nem számít."""
+    h, a, events = m["home"]["goals"], m["away"]["goals"], m["events"]
+    goals = [e for e in events if e["type"] == "goal"]
+    start = lambda e: int((e.get("minute") or "-1").split("+")[0])
+    name, _, rng = key.partition(":")
+
+    def within(n):
+        lo, hi = rng.split("-")
+        return int(lo) <= n and (not hi or n <= int(hi))
+
+    def cards(kind, label):
+        stats = next((s for s in m["stats"] if s["label"] == label), {})
+        if not events and stats.get("home") is None:
+            return None
+        return sum(max(sum(e["type"] == kind and e["side"] == s for e in events), stats.get(s) or 0) for s in ("home", "away"))
+
+    def seen(hit):  # a hiány csak akkor biztos, ha minden gól a percével együtt megvan
+        return True if hit else False if len(goals) == h + a and all(start(e) >= 0 for e in goals) else None
+    if name == "goals":
+        return within(h + a)
+    if name in ("yellow", "red"):
+        n = cards(name, "Sárga lapok" if name == "yellow" else "Piros lapok")
+        return None if n is None else within(n) if rng else n > 0
+    if name == "zero":
+        return not h or not a
+    if name == "rout":
+        return abs(h - a) >= 4
+    if name == "early":
+        return seen(any(0 <= start(e) <= 10 for e in goals))
+    if name == "late":
+        return seen(any(start(e) >= 85 for e in goals))
+    if name == "penalty":
+        return seen(any(e.get("penalty") for e in goals))
+    if name == "extra":
+        return bool((m.get("clock") or 0) >= 105 or m["home"].get("pens") is not None or any(start(e) > 90 for e in events)) if events or m.get("clock") else None
+    if name == "injury":
+        return any(e["type"] == "injury" for e in events) if events else None
+    by = [(e["side"], e.get("player")) for e in goals if not e.get("own_goal") and e.get("player")]
+    if any(by.count(x) >= 3 for x in by) or any((p.get("goals") or 0) >= 3 for s in ("home", "away") for p in m[s]["players"]):
+        return True
+    return False if len(by) + sum(bool(e.get("own_goal")) for e in goals) == h + a else None
+
+
 def clean_round(con, r):
     """Az oldal számolja az oddsokat, a szerver a nyitáskor érvényeset őrzi meg."""
     users = [r.get("home_user"), r.get("away_user")]
@@ -321,12 +381,13 @@ def clean_round(con, r):
     if not all(teams):
         raise Bad("Mindkét csapatot add meg")
     odds = r.get("odds")
-    if not isinstance(odds, dict) or any(type(odds.get(k)) not in (int, float) or not 1 < odds[k] <= 100 for k in ("home", "draw", "away")):
+    if not isinstance(odds, dict) or not {"home", "draw", "away"} <= set(odds) <= {"home", "draw", "away", *MARKETS} \
+            or any(type(v) not in (int, float) or not 1 < v <= 100 for v in odds.values()):
         raise Bad("Hibás oddsok")
     crests = [c if isinstance(c, str) and re.fullmatch(r"[0-9a-f]{32}\.jpg-(home|away)crest", c) else None for c in (r.get("home_crest"), r.get("away_crest"))]
     why = r.get("why") if isinstance(r.get("why"), list) else []
     return {"home_user": users[0], "away_user": users[1], "home_team": teams[0], "away_team": teams[1],
-            "home_crest": crests[0], "away_crest": crests[1], "odds": {k: round(odds[k], 2) for k in ("home", "draw", "away")}, "why": [text(x, 200) for x in why[:12]],
+            "home_crest": crests[0], "away_crest": crests[1], "odds": {k: round(v, 2) for k, v in odds.items()}, "why": [text(x, 200) for x in why[:12]],
             "created": time.time(), "closes": time.time() + 60 * TIP_MINUTES, "void": False, "match": None}
 
 
@@ -374,7 +435,9 @@ def tip_data(token=None):
         tips = [dict(r) for r in con.execute("SELECT * FROM tips")]
     linked = link_matches(rounds, data["matches"])
     me = next((p["id"] for p in people if token and p["token"] and hmac.compare_digest(p["token"], token)), None)
-    player = {p["id"]: next((k for k, n in names.items() if n.casefold() == p["name"].casefold()), None) for p in people}
+    player = {p["id"]: p["player"] for p in people}
+    for p in people:
+        p["name"] = names.get(p["player"], p["name"])
     score = {p["id"]: {"id": p["id"], "name": p["name"], "tips": 0, "hits": 0, "points": 0, "best": 0, "streak": 0} for p in people}
     out = []
     for r in rounds:
@@ -382,18 +445,24 @@ def tip_data(token=None):
         result = round_result(r, m) if m else None
         is_open = not r["void"] and not m and now < r["closes"]
         mine = next((t["pick"] for t in tips if t["round"] == r["id"] and t["tipster"] == me), None)
+        won = {k: None if not m else k == result if k in ("home", "draw", "away") else market_won(k, m) for k in r["odds"]}
+        label = {"home": names.get(r["home_user"], "?"), "draw": "Döntetlen", "away": names.get(r["away_user"], "?")}
         picks = [t for t in tips if t["round"] == r["id"]]
         if result:
             for t in picks:
-                s = score[t["tipster"]]
-                win = t["pick"] == result
+                s, win = score[t["tipster"]], won[t["pick"]]
+                if win is None:
+                    continue
+                gain = r["odds"][t["pick"]] if win else 0
                 s["tips"] += 1
                 s["hits"] += win
-                s["points"] = round(s["points"] + (r["odds"][result] if win else 0), 2)
-                s["best"] = max(s["best"], r["odds"][result] if win else 0)
+                s["points"] = round(s["points"] + gain, 2)
+                s["best"] = max(s["best"], gain)
                 s["streak"] = s["streak"] + 1 if win else 0
         own = player.get(me)
-        out.append({**{k: r[k] for k in ("id", "home_team", "away_team", "home_user", "away_user", "home_crest", "away_crest", "odds", "why", "void", "match")},
+        out.append({**{k: r[k] for k in ("id", "home_team", "away_team", "home_user", "away_user", "home_crest", "away_crest", "why", "void", "match")},
+                    "options": [{"key": k, "group": MARKETS[k][0] if k in MARKETS else "Ki nyer?", "label": MARKETS[k][1] if k in MARKETS else label[k],
+                                 "odds": v, "won": won[k]} for k, v in r["odds"].items()],
                     "home_name": names.get(r["home_user"], "?"), "away_name": names.get(r["away_user"], "?"), "created": r["created"],
                     "open": is_open, "left": max(0, round(r["closes"] - now)) if is_open else 0, "result": result, "mine": mine,
                     "only": "home" if own == r["home_user"] else "away" if own == r["away_user"] else None,
@@ -401,26 +470,26 @@ def tip_data(token=None):
                                "pens": m["home"].get("pens") is not None} if m else None,
                     "tips": [{"name": score[t["tipster"]]["name"], **({} if is_open else {"pick": t["pick"]})} for t in picks]})
     table = sorted(score.values(), key=lambda s: (-s["points"], -s["hits"], s["tips"], s["name"].casefold()))
-    return {"me": {"id": me, "name": score[me]["name"]} if me else None, "rounds": out[::-1][:60], "table": table}
+    return {"me": {"id": me, "name": score[me]["name"]} if me else None, "rounds": out[::-1][:60], "table": table,
+            "profiles": [{"id": k, "name": n, "taken": any(p["player"] == k and p["token"] for p in people),
+                          "tips": sum(p["player"] == k and t["tipster"] == p["id"] for p in people for t in tips)} for k, n in names.items()]}
 
 
-def join(name):
-    """Belépés névvel. Foglalt nevet csak akkor kaphat meg más telefon, ha a gazdája eszközét leválasztották."""
-    name, token = text(name, 20), secrets.token_hex(16)
-    if not name:
-        raise Bad("Írd be a neved")
+def join(player):
+    """Belépés egy létező játékosként. Foglalt profilt csak akkor kaphat meg más telefon, ha a régit leválasztották."""
+    token = secrets.token_hex(16)
     with closing(db()) as con, con:
         con.execute("BEGIN IMMEDIATE")
-        people = [dict(r) for r in con.execute("SELECT * FROM tipsters")]
-        old = next((p for p in people if p["name"].casefold() == name.casefold()), None)
+        p = con.execute("SELECT * FROM players WHERE id=?", (player,)).fetchone() if type(player) is int else None
+        if not p:
+            raise Bad("Válassz egy játékost")
+        old = con.execute("SELECT * FROM tipsters WHERE player=?", (player,)).fetchone()
         if old and old["token"]:
-            raise Bad("Ezzel a névvel már tippel valaki. Ha te vagy az, de másik telefonnal, kérd a házigazdát, hogy válassza le a régit.")
-        if not old and len(people) >= 200:
-            raise Bad("Túl sok tippelő van")
+            raise Bad("Ezzel a profillal már bent van valaki. Ha te vagy az, másik telefonnal, kérd a házigazdát, hogy válassza le a régit.")
         if old:
             con.execute("UPDATE tipsters SET token=? WHERE id=?", (token, old["id"]))
         else:
-            con.execute("INSERT INTO tipsters(name,token) VALUES(?,?)", (name, token))
+            con.execute("INSERT INTO tipsters(name,token,player) VALUES(?,?,?)", (p["name"], token, player))
     return token
 
 
@@ -428,13 +497,13 @@ def place_tip(token, rid, pick):
     now = tip_data(token)
     r = next((x for x in now["rounds"] if x["id"] == rid), None)
     if not now["me"]:
-        raise Bad("Előbb írd be a neved")
+        raise Bad("Előbb válaszd ki, ki vagy")
     if not r or not r["open"]:
         raise Bad("Erre a meccsre már nem lehet tippelni")
-    if pick not in ("home", "draw", "away"):
+    if pick not in {o["key"] for o in r["options"]}:
         raise Bad("Ismeretlen tipp")
     if r["only"] and pick != r["only"]:
-        raise Bad("A saját meccseden csak magadra tippelhetsz")
+        raise Bad("A saját meccseden csak a saját győzelmedre tippelhetsz")
     try:
         with closing(db()) as con, con:
             con.execute("INSERT INTO tips VALUES(?,?,?)", (rid, now["me"]["id"], pick))
@@ -933,6 +1002,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Bad("Aki kupában szerepel, az nem törölhető")
             if method == "DELETE" and any(pid in (r["home_user"], r["away_user"]) for r in tip_data()["rounds"]):
                 raise Bad("Akinek a meccsére tippeltek, az nem törölhető")
+            if method == "DELETE" and any(p["id"] == pid and p["tips"] for p in tip_data()["profiles"]):
+                raise Bad("Aki már tippelt, az nem törölhető")
             with closing(db()) as con, con:
                 if method == "PUT":
                     con.execute("UPDATE players SET name=? WHERE id=?", (player_name(con, self.body().get("name"), pid), pid))
@@ -940,7 +1011,7 @@ class Handler(BaseHTTPRequestHandler):
                     con.execute("DELETE FROM players WHERE id=?", (pid,))
             return self.reply(200, {"id": pid})
         if (method, path) == ("POST", "/api/tipp/join"):
-            token = join(self.body().get("name"))
+            token = join(self.body().get("player"))
             return self.reply(200, tip_data(token), extra={"Set-Cookie": f"fc_who={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"})
         if (method, path) == ("POST", "/api/tipp"):
             body = self.body()

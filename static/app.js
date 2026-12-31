@@ -340,6 +340,21 @@ function eloWhy(id) {
   ${row('Új pontszám', `${fmt(after[u], 0)} – ${fmt(after[1 - u], 0)}`, `${N[u]} és ${N[1 - u]}`)}</ul><form method="dialog"><button class="primary">Rendben</button></form>`;
   d.addEventListener('close', () => d.remove()); d.addEventListener('click', e => e.target === d && d.close()); document.body.append(d); d.showModal();
 }
+const price = p => Math.min(15, Math.max(1.05, Math.round(100 / p) / 100));
+/* a győztesen kívüli tippek oddsai: milyen gyakori volt eddig, főleg ennek a két embernek a meccsein. A kulcsokat a szerver ismeri. */
+const YES = {
+  red: m => cardCount(m, 'home', 'red') + cardCount(m, 'away', 'red') > 0, early: m => m.events.some(e => e.type === 'goal' && e.minute && parseInt(e.minute) <= 10), late: m => m.events.some(e => e.type === 'goal' && parseInt(e.minute) >= 85),
+  hattrick: m => playerRows([m]).some(p => p.goals >= 3), penalty: m => m.events.some(e => e.type === 'goal' && e.penalty), injury: m => m.events.some(e => e.type === 'injury'), zero: m => !m.home.goals || !m.away.goals, rout: m => Math.abs(m.home.goals - m.away.goals) >= 4, extra: m => extraTime(m) || m.home.pens != null };
+function sideOdds(a, b, ms = D.all) {
+  const near = ms.filter(m => [a, b].some(u => u === m.home_user || u === m.away_user)), out = {};
+  const spread = (name, f, ranges, base) => { // a korábbi meccsek eloszlása a két ember átlagára igazítva, meccsek nélkül egy sima becslés
+    const all = ms.map(f), mean = (all.reduce((x, y) => x + y, 0) + 8 * base) / (all.length + 8), mu = (near.reduce((n, m) => n + f(m), 0) + 10 * mean) / (near.length + 10), fact = [1]; for (let k = 1; k < 40; k++) fact[k] = fact[k - 1] * k;
+    for (const [lo, hi] of ranges) { let p = 0; for (let k = lo; k <= Math.min(hi, 39); k++) p += Math.exp(-mu) * mu ** k / fact[k]; const n = all.filter(x => { const v = Math.round(x * mu / mean); return v >= lo && v <= hi; }).length; out[`${name}:${lo}-${hi < 99 ? hi : ''}`] = price((n + 12 * p) / (all.length + 12)); }
+  };
+  spread('goals', m => m.home.goals + m.away.goals, [[0, 4], [5, 6], [7, 8], [9, 99]], 6); spread('yellow', m => cardCount(m, 'home', 'yellow') + cardCount(m, 'away', 'yellow'), [[0, 1], [2, 3], [4, 99]], 2.5);
+  for (const [k, f] of Object.entries(YES)) { const all = (ms.filter(f).length + 1) / (ms.length + 4); out[k] = price((near.filter(f).length + 10 * all) / (near.length + 10)); }
+  return out;
+}
 /* esélyek bármely két emberre és csapatra, a tippek oddsaihoz: minden tényező Élő-pontban */
 const LINE = 8; // becslés: egy sorozat minden győztes vagy vesztes meccse ennyit ér, legfeljebb öt meccsig
 function outlook(a, b, ta, tb, ms = D.all) {
@@ -356,8 +371,8 @@ function outlook(a, b, ta, tb, ms = D.all) {
   });
   const h = L[0].filter(x => x.foe === b); if (h.length) d += add(pull(h, 40), `Egymás ellen: ${N[0]} ${h.filter(x => x.w === a).length}, ${N[1]} ${h.filter(x => x.w === b).length} győzelem, a várthoz képest`);
   const e = chance(.75 * d), dr = (ms.filter(m => winner(m) == null).length + 2) / (ms.length + 20), px = Math.min(.4, dr * 4 * e * (1 - e) * 1.15), p = [Math.max(.02, e - px / 2), px, Math.max(.02, 1 - e - px / 2)], z = p[0] + p[1] + p[2];
-  const [home, draw, away] = p.map(x => Math.min(15, Math.max(1.05, Math.round(100 * z / x) / 100)));
-  return { d, p: p.map(x => x / z), odds: { home, draw, away }, parts, why: parts.map(x => `${x.t} (${x.v > 0 ? N[0] : N[1]} javára ${fmt(Math.abs(x.v), 0)} pont)`) };
+  const [home, draw, away] = p.map(x => price(x / z));
+  return { d, p: p.map(x => x / z), odds: { home, draw, away, ...sideOdds(a, b, ms) }, parts, why: parts.map(x => `${x.t} (${x.v > 0 ? N[0] : N[1]} javára ${fmt(Math.abs(x.v), 0)} pont)`) };
 }
 function elo() { // ugyanez a kiválasztott kettő szemszögéből: a log csak az ő meccseik, a pontszám a közös
   const all = eloAll(), raw = new Map(all.log.map(x => [x.m.id, x])), foes = new Set, me = view.a;
@@ -1186,7 +1201,7 @@ function playLive(id) { // a meccs újra, bejegyzésenként
   (function step() { if (!list.isConnected) return; const r = rows[i++]; if (!r) return stop(); list.insertAdjacentHTML('afterbegin', liveRow(r, 'in')); if (r.s) $('b', head).textContent = r.s; $('small', head).textContent = r.min; liveTimer = setTimeout(step, r.c === 'goal' ? 2200 : r.c === 'red' ? 1900 : 1100); })();
 }
 
-/* sajtófotó: rajzolt gólöröm a gólszerzők valódi arcképével, a csapat színeiben. A képernyőképek közt alig van használható jelenet. */
+/* sajtófotó: rajzolt jelenet a játékosok valódi arcképével, a csapatok színeiben. A képernyőképek közt alig van használható kép. */
 const photos = new Map, PW = 1190, PH = 669;
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
 const teamCrest = async t => { for (let c, last; (c = crestSrc(t)) && c !== last; last = c) { const i = await artImg(c); if (i) return i; } return null; };
@@ -1226,13 +1241,14 @@ const POSES = {
   sad: { a: [[-112, 300], [-76, 372], [112, 300], [76, 372]], l: [[-28, 70], [-36, 2], [28, 70], [36, 2]], tilt: .06, front: true },
   shrug: { a: [[-84, 178], [-140, 226], [84, 178], [140, 226]], l: [[-26, 72], [-32, 2], [26, 72], [32, 2]] },
 };
-function figure(pose, hue, head, crestImg, number) { // külön vászonra, hogy fehér vágott széle lehessen, mint egy montázsnak
+function figure(pose, hue, head, crestImg, number, extra = {}) { // külön vászonra, hogy fehér vágott széle lehessen, mint egy montázsnak
   const P = POSES[pose], [c, g] = canvas(460, 600), X = 230, Y = 560, skin = head?.skin ?? '#c98f68', shirt = tone(hue), dark = tone(hue, -.13), light = hue[2] > .42 ? '#1b2026' : '#f3f3ef';
   g.translate(X, Y - (P.up || 0)); g.rotate(P.tilt || 0); g.lineCap = g.lineJoin = 'round';
   const line = (pts, w, col) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, -y) : g.moveTo(x, -y)); g.stroke(); };
   for (const s of [0, 1]) { const k = P.l[s * 2], f = P.l[s * 2 + 1], hip = [s ? 21 : -21, 138], sx = s ? 1 : -1, mid = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
     line([hip, k, f], 27, skin); line([mid(k, f, .25), f], 29, shirt); line([mid(k, f, .25), mid(k, f, .34)], 30, light); line([f, [f[0] + sx * 17, f[1] - 2]], 21, '#16191d'); line([hip, mid(hip, k, .78)], 42, light); }
   const arms = () => { for (const s of [0, 1]) { const e = P.a[s * 2], h = P.a[s * 2 + 1], sh = [s ? 45 : -45, 240], cut = sh.map((v, i) => v + (e[i] - v) * .8); line([sh, e, h], 23, skin); line([sh, cut], 38, s ? dark : shirt); g.fillStyle = skin; g.beginPath(); g.arc(h[0], -h[1], 16, 0, 7); g.fill(); if (pose === 'point') line([h, [h[0], h[1] + 28]], 9, skin); } };
+  if (extra.cape) { g.fillStyle = '#d8121c'; g.beginPath(); g.moveTo(-50, -256); g.lineTo(50, -256); g.quadraticCurveTo(90, -150, 128, -36); g.quadraticCurveTo(60, -70, 10, -30); g.quadraticCurveTo(-50, -66, -120, -30); g.quadraticCurveTo(-86, -150, -50, -256); g.fill(); }
   if (!P.front) arms();
   g.fillStyle = shirt; g.beginPath(); g.moveTo(-62, -254); g.quadraticCurveTo(0, -274, 62, -254); g.lineTo(50, -128); g.lineTo(-50, -128); g.closePath(); g.fill();
   g.save(); g.clip(); g.fillStyle = dark; g.fillRect(28, -280, 40, 160); g.restore();
@@ -1240,39 +1256,111 @@ function figure(pose, hue, head, crestImg, number) { // külön vászonra, hogy 
   g.fillStyle = light; g.font = '800 46px system-ui,"Segoe UI",sans-serif'; g.textAlign = 'center'; g.fillText(number, 0, -146);
   if (head) { const w = 172, h = w * head.c.height / head.c.width; g.drawImage(head.c, -w / 2, -236 - h, w, h); }
   else { g.fillStyle = skin; g.beginPath(); g.ellipse(0, -330, 58, 74, 0, 0, 7); g.fill(); g.fillStyle = '#2b1d14'; g.beginPath(); g.ellipse(0, -372, 60, 40, 0, Math.PI, 0); g.fill(); for (const x of [-20, 20]) { g.beginPath(); g.arc(x, -334, 6, 0, 7); g.fill(); } g.strokeStyle = '#2b1d14'; g.lineWidth = 5; g.beginPath(); pose === 'sad' ? g.arc(0, -284, 18, Math.PI * 1.15, Math.PI * 1.85) : g.arc(0, -312, 22, .2, Math.PI - .2); g.stroke(); }
+  const top = -236 - 172 * (head ? head.c.height / head.c.width : 1.3), tall = -236 - top;
+  if (extra.mask) { g.fillStyle = '#101317'; g.beginPath(); g.ellipse(0, top + tall * .46, 66, 25, 0, 0, 7); g.fill(); g.fillStyle = '#fff'; for (const x of [-24, 24]) { g.beginPath(); g.ellipse(x, top + tall * .46, 15, 9, 0, 0, 7); g.fill(); } g.fillStyle = '#101317'; for (const x of [-20, 28]) { g.beginPath(); g.arc(x, top + tall * .46, 5, 0, 7); g.fill(); } }
+  if (extra.police) { g.fillStyle = '#1c2c55'; g.beginPath(); g.moveTo(-68, top + tall * .27); g.lineTo(-84, top + tall * .02); g.quadraticCurveTo(0, top - 34, 84, top + tall * .02); g.lineTo(68, top + tall * .27); g.closePath(); g.fill(); g.fillStyle = '#0c1224'; g.beginPath(); g.ellipse(0, top + tall * .29, 72, 15, 0, 0, 7); g.fill(); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(0, top + tall * .1, 13, 0, 7); g.fill(); }
   if (P.front) arms();
   const [o, q] = canvas(460, 600); for (let i = 0; i < 20; i++) q.drawImage(c, 7 * Math.cos(i * Math.PI / 10), 7 * Math.sin(i * Math.PI / 10));
   q.globalCompositeOperation = 'source-in'; q.fillStyle = '#fff'; q.fillRect(0, 0, 460, 600); q.globalCompositeOperation = 'source-over'; q.drawImage(c, 0, 0); return o;
 }
-async function drawPhoto(m) {
-  const a = newsroom().get(m.id), { W, L } = a, draw = winner(m) == null, [c, g] = canvas(PW, PH); let seed = m.id * 7919 + 13; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const mark = { home: await teamCrest(m.home.team), away: await teamCrest(m.away.team) }, hue = { home: teamHue(mark.home, m.home.team), away: teamHue(mark.away, m.away.team) }, H = hue[W];
-  const games = playerRows([m]).flatMap(p => p.games), src = p => faceOf(p.name, m[p.s].team).src, by = (s, f) => games.filter(p => p.s === s).sort((x, y) => f(y) - f(x) || !!src(y) - !!src(x) || (y.rating ?? 0) - (x.rating ?? 0));
-  const star = by(W, p => p.goals), sad = by(L, p => draw ? p.goals : (src(p) ? 100 : 0) + (p.ovr ?? 0)).filter(p => draw || p.pos !== 'GK'), headOf = async p => { const i = p && src(p) && await artImg(src(p)); return i ? cutHead(i) : null; };
-  // háttér: sugarak a csapat színében, lelátó, konfetti, gyep
-  g.fillStyle = tone(H, -.06); g.fillRect(0, 0, PW, PH); g.fillStyle = tone(H, .07); const cx = PW * .47, cy = PH * .62;
-  for (let i = 0; i < 18; i++) { const t = i * Math.PI / 9 + .1; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 1400 * Math.cos(t), cy + 1400 * Math.sin(t)); g.lineTo(cx + 1400 * Math.cos(t + .17), cy + 1400 * Math.sin(t + .17)); g.fill(); }
-  for (let r = 0; r < 4; r++) for (let x = -20 + r * 17; x < PW + 30; x += 38) { const y = 398 + r * 36 + rnd() * 12, X = x + rnd() * 10; g.fillStyle = g.strokeStyle = tone(H, -.2 - r * .035); g.beginPath(); g.arc(X, y, 13, 0, 7); g.fill(); g.fillRect(X - 17, y + 11, 34, 60); if (rnd() > .45) { g.lineWidth = 8; g.lineCap = 'round'; g.beginPath(); g.moveTo(X - 13, y + 18); g.lineTo(X - 20, y - 24 - rnd() * 10); g.moveTo(X + 13, y + 18); g.lineTo(X + 20, y - 24 - rnd() * 10); g.stroke(); } }
-  g.fillStyle = '#2f8f46'; g.fillRect(0, 548, PW, PH); g.fillStyle = '#37a052'; for (let x = -200; x < PW + 200; x += 240) { g.beginPath(); g.moveTo(x + 60, 548); g.lineTo(x + 180, 548); g.lineTo(x + 170, PH); g.lineTo(x - 10, PH); g.fill(); } g.fillStyle = '#fff'; g.fillRect(0, 544, PW, 6);
-  for (let i = 0; i < 90; i++) { g.save(); g.translate(rnd() * PW, rnd() * 470); g.rotate(rnd() * 6); g.fillStyle = [tone(H, .3), '#fff', '#ffd23f', tone(H, .18)][i % 4]; g.fillRect(-7, -4, 8 + rnd() * 9, 7); g.restore(); }
-  const put = (f, x, ground, k) => { g.save(); g.shadowColor = '#0008'; g.shadowBlur = 16; g.shadowOffsetY = 6; g.drawImage(f, x - 230 * k, ground - 560 * k, 460 * k, 600 * k); g.restore(); };
-  const happy = ['arms', 'jump', 'plane', 'point', 'knees'], pose = happy[m.id % 5], count = p => p?.goals ? String(p.goals) : '';
-  if (draw) { put(figure('shrug', hue.home, await headOf(by('home', p => p.goals)[0]), mark.home, ''), 360, 640, 1.2); put(figure('shrug', hue.away, await headOf(by('away', p => p.goals)[0]), mark.away, ''), 830, 640, 1.2); }
-  else {
-    const mate = star.slice(1).find(p => p.goals) ?? star.slice(1).find(src);
-    put(figure('sad', hue[L], await headOf(sad[0]), mark[L], ''), 1000, 618, .84);
-    if (mate) put(figure(happy[(m.id + 2) % 4], H, await headOf(mate), mark[W], count(mate)), 200, 618, .92);
-    put(figure(pose, H, await headOf(star[0]), mark[W], count(star[0])), 590, 650, 1.24);
-  }
-  const text = !draw && star[0]?.goals >= 3 ? `${star[0].goals} GÓL` : `${m.home.goals}–${m.away.goals}`; // rikító matrica a sarokban
-  g.save(); g.translate(draw ? 595 : 1062, 98); g.rotate(.12); g.scale(.86, .86); g.beginPath(); for (let i = 0; i < 32; i++) { const r = i % 2 ? 84 : 106, t = i * Math.PI / 16; g.lineTo(r * 1.15 * Math.cos(t), r * Math.sin(t)); } g.closePath(); g.fillStyle = '#ffd91a'; g.strokeStyle = '#b3131b'; g.lineWidth = 6; g.fill(); g.stroke(); g.fillStyle = '#b3131b'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 52px system-ui,"Segoe UI",sans-serif'; g.fillText(text, 0, 3, 168); g.restore();
+/* A képek jelenetei. A meccs története dönti el, melyik illik rá, és mindig az kerül sorra, amelyik a legrégebben szerepelt. */
+const FAT = '900 1px system-ui,"Segoe UI",sans-serif', fat = (g, s, col, align = 'center') => { g.font = FAT.replace('1px', s + 'px'); g.fillStyle = col; g.textAlign = align; g.textBaseline = 'middle'; };
+const box = (g, x, y, w, h, r, col) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); if (col) { g.fillStyle = col; g.fill(); } };
+const poly = (g, pts, col) => { g.beginPath(); pts.forEach(p => g.lineTo(...p)); g.closePath(); g.fillStyle = col; g.fill(); };
+const ball = (g, x, y, r) => { g.save(); g.translate(x, y); g.rotate(x); g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = '#fff'; g.fill(); g.clip(); g.fillStyle = '#1a1d20'; for (let i = 0; i < 6; i++) { const t = i * Math.PI * .4, d = i === 5 ? 0 : r * .92; g.beginPath(); g.arc(d * Math.cos(t), d * Math.sin(t), r * .3, 0, 7); g.fill(); } g.restore(); g.strokeStyle = '#1a1d20'; g.lineWidth = Math.max(1.5, r * .08); g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); };
+function sticker(img, x, y, w, turn = 0, g) { // fej fehér vágott széllel, az áll alja az y-on
+  const h = w * img.height / img.width, [o, q] = canvas(w + 24, h + 24); for (let i = 0; i < 16; i++) q.drawImage(img, 12 + 6 * Math.cos(i * Math.PI / 8), 12 + 6 * Math.sin(i * Math.PI / 8), w, h);
+  q.globalCompositeOperation = 'source-in'; q.fillStyle = '#fff'; q.fillRect(0, 0, w + 24, h + 24); q.globalCompositeOperation = 'source-over'; q.drawImage(img, 12, 12, w, h);
+  g.save(); g.translate(x, y - h / 2); g.rotate(turn); g.shadowColor = '#0008'; g.shadowBlur = 12; g.shadowOffsetY = 5; g.drawImage(o, -w / 2 - 12, -h / 2 - 12); g.restore();
+}
+const plain = () => { const [c, g] = canvas(192, 250); g.fillStyle = '#c98f68'; g.beginPath(); g.ellipse(96, 128, 66, 92, 0, 0, 7); g.fill(); g.fillStyle = '#2b1d14'; g.beginPath(); g.ellipse(96, 82, 70, 52, 0, Math.PI, 0); g.fill(); for (const x of [72, 120]) { g.beginPath(); g.arc(x, 124, 7, 0, 7); g.fill(); } g.strokeStyle = '#2b1d14'; g.lineWidth = 6; g.beginPath(); g.arc(96, 160, 22, .2, Math.PI - .2); g.stroke(); return { c, skin: '#c98f68' }; };
+function rays(x, hue, cx = PW * .47, cy = PH * .62) { const { g } = x; g.fillStyle = tone(hue, -.06); g.fillRect(0, 0, PW, PH); g.fillStyle = tone(hue, .07); for (let i = 0; i < 18; i++) { const t = i * Math.PI / 9 + .1; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 1400 * Math.cos(t), cy + 1400 * Math.sin(t)); g.lineTo(cx + 1400 * Math.cos(t + .17), cy + 1400 * Math.sin(t + .17)); g.fill(); } }
+function crowd({ g, rnd }, hue, top = 398) { for (let r = 0; r < 4; r++) for (let x = -20 + r * 17; x < PW + 30; x += 38) { const y = top + r * 36 + rnd() * 12, X = x + rnd() * 10; g.fillStyle = g.strokeStyle = tone(hue, -.2 - r * .035); g.beginPath(); g.arc(X, y, 13, 0, 7); g.fill(); g.fillRect(X - 17, y + 11, 34, 60); if (rnd() > .45) { g.lineWidth = 8; g.lineCap = 'round'; g.beginPath(); g.moveTo(X - 13, y + 18); g.lineTo(X - 20, y - 24 - rnd() * 10); g.moveTo(X + 13, y + 18); g.lineTo(X + 20, y - 24 - rnd() * 10); g.stroke(); } } }
+function pitch({ g }, top = 548) { g.fillStyle = '#2f8f46'; g.fillRect(0, top, PW, PH); for (let x = -200; x < PW + 200; x += 240) poly(g, [[x + 60, top], [x + 180, top], [x + 170, PH], [x - 10, PH]], '#37a052'); g.fillStyle = '#fff'; g.fillRect(0, top - 4, PW, 6); }
+function confetti({ g, rnd }, hue, n = 90) { for (let i = 0; i < n; i++) { g.save(); g.translate(rnd() * PW, rnd() * 470); g.rotate(rnd() * 6); g.fillStyle = [tone(hue, .3), '#fff', '#ffd23f', tone(hue, .18)][i % 4]; g.fillRect(-7, -4, 8 + rnd() * 9, 7); g.restore(); } }
+function burst({ g }, text, x = 1062, y = 98) { g.save(); g.translate(x, y); g.rotate(.12); g.scale(.86, .86); g.beginPath(); for (let i = 0; i < 32; i++) { const r = i % 2 ? 84 : 106, t = i * Math.PI / 16; g.lineTo(r * 1.15 * Math.cos(t), r * Math.sin(t)); } g.closePath(); g.fillStyle = '#ffd91a'; g.strokeStyle = '#b3131b'; g.lineWidth = 6; g.fill(); g.stroke(); fat(g, 52, '#b3131b'); g.fillText(text, 0, 3, 168); g.restore(); }
+const put = ({ g }, f, x, ground, k, turn = 0) => { g.save(); g.shadowColor = '#0008'; g.shadowBlur = 16; g.shadowOffsetY = 6; g.translate(x, ground - 260 * k); g.rotate(turn); g.drawImage(f, -230 * k, -300 * k, 460 * k, 600 * k); g.restore(); };
+const HAPPY = ['arms', 'jump', 'plane', 'point', 'knees'], goalsOn = p => p?.goals ? String(p.goals) : '';
+// when: mikor illik a meccsre; rare: ha illik, előnyt kap; cap: képaláírás; draw: maga a kép
+const SCENES = {
+  trio: { when: x => !x.draw, cap: () => 'A mezeken a góljaik száma', async draw(x) {
+    rays(x, x.H); crowd(x, x.H); pitch(x); confetti(x, x.H); const [p, q] = x.star, mate = q?.goals || x.src(q) ? q : null;
+    put(x, figure('sad', x.hue[x.L], await x.head(x.sad[0]), x.mark[x.L], ''), 1000, 618, .84); if (mate) put(x, figure(HAPPY[(x.m.id + 2) % 4], x.H, await x.head(mate), x.mark[x.W], goalsOn(mate)), 200, 618, .92);
+    put(x, figure(HAPPY[x.m.id % 5], x.H, await x.head(p), x.mark[x.W], goalsOn(p)), 590, 650, 1.24); burst(x, p?.goals >= 3 ? `${p.goals} GÓL` : x.score); } },
+  shrug: { when: x => x.draw, cap: () => 'Mindketten a másikra mutogattak', async draw(x) {
+    rays(x, x.hue.home); crowd(x, x.hue.away); pitch(x); for (const [s, X] of [['home', 360], ['away', 830]]) put(x, figure('shrug', x.hue[s], await x.head(x.by(s, p => p.goals)[0]), x.mark[s], ''), X, 640, 1.2); burst(x, x.score, 595, 120); } },
+  podium: { when: x => !x.draw && x.star.filter(p => p.goals).length >= 3, cap: x => `Dobogós este: ${listed(x.star.slice(0, 3).map(p => surname(p.name)))}`, async draw(x) {
+    const { g } = x; rays(x, x.H, PW / 2, 330); confetti(x, x.H, 150); g.fillStyle = tone(x.H, -.24); g.fillRect(0, 610, PW, 70);
+    for (const [i, X, top, col] of [[1, 270, 500, '#c9ced4'], [2, 920, 535, '#c98a4b'], [0, 595, 440, '#f2c230']]) { put(x, figure(['arms', 'point', 'arms'][i], x.H, await x.head(x.star[i]), x.mark[x.W], goalsOn(x.star[i])), X, top + 8, i ? .78 : .84); box(g, X - 155, top, 310, 240, 8, col); g.fillStyle = '#ffffff55'; g.fillRect(X - 155, top, 310, 14); fat(g, 84, '#0006'); g.fillText(i + 1, X, Math.min(top + 82, 600)); } } },
+  wanted: { when: x => x.star[0]?.goals >= 3 && x.src(x.star[0]), cap: () => 'Aki felismeri, haladéktalanul értesítse a védelmet', async draw(x) {
+    const { g, rnd } = x, p = x.star[0], h = await x.head(p); g.fillStyle = '#6b4526'; g.fillRect(0, 0, PW, PH); for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#7a5130' : '#734b2b'; g.fillRect(i * 135, 0, 131, PH); g.strokeStyle = '#0002'; g.lineWidth = 3; for (let k = 0; k < 4; k++) { g.beginPath(); const X = i * 135 + 15 + rnd() * 100; g.moveTo(X, 0); g.bezierCurveTo(X + 20, 200, X - 20, 450, X + 8, PH); g.stroke(); } }
+    g.save(); g.translate(PW / 2, PH / 2); g.rotate(-.025); g.shadowColor = '#000a'; g.shadowBlur = 24; g.shadowOffsetY = 10; g.fillStyle = '#ead9b0'; g.fillRect(-430, -312, 860, 624); g.shadowColor = 'transparent'; g.strokeStyle = '#3a2412'; g.lineWidth = 6; g.strokeRect(-408, -290, 816, 580); g.font = '900 92px Georgia,serif'; g.fillStyle = '#3a2412'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('KÖRÖZÉS ALATT', 0, -226, 770);
+    g.fillStyle = '#c9b27c'; g.fillRect(-380, -160, 310, 400); g.strokeRect(-380, -160, 310, 400); g.save(); g.beginPath(); g.rect(-377, -157, 304, 394); g.clip(); g.filter = 'sepia(.75) contrast(1.1)'; const w = 290; g.drawImage(h.c, -225 - w / 2, 245 - w * h.c.height / h.c.width, w, w * h.c.height / h.c.width); g.restore();
+    const t = (s, y, z, b = 700) => { g.font = `${b} ${z}px Georgia,serif`; g.fillText(s, 170, y, 440); }; g.fillStyle = '#3a2412'; t(surname(p.name).toLocaleUpperCase('hu'), -118, 60, 900); t('Bűne:', -48, 30, 400); t(`${p.goals} rendbeli góllövés`, -4, 42); t(`Sértett: ${x.m[x.L].team}`, 46, 30, 400); t('Különös ismertetőjele:', 104, 30, 400); t('mindig szabadon hagyják', 142, 34); t('JUTALOM: EGY PIZZA', 212, 42, 900);
+    for (const [X, Y] of [[-415, -298], [415, -298], [-415, 298], [415, 298]]) { g.beginPath(); g.arc(X, Y, 9, 0, 7); g.fillStyle = '#4a4f55'; g.fill(); } g.restore(); } },
+  net: { when: x => x.gw >= 5 && x.keeper, rare: true, cap: x => `${surname(x.keeper.name)} mögött lassan elfogyott a hely`, async draw(x) {
+    const { g, rnd } = x; g.fillStyle = '#17324a'; g.fillRect(0, 0, PW, PH); crowd(x, x.H, 250); pitch(x, 470); g.strokeStyle = '#ffffff66'; g.lineWidth = 2; for (let X = 150; X <= 1040; X += 34) { g.beginPath(); g.moveTo(X, 90); g.lineTo(X + (X - 595) * -.07, 520); g.stroke(); } for (let Y = 90; Y < 520; Y += 34) { g.beginPath(); g.moveTo(140, Y); g.lineTo(1050, Y); g.stroke(); }
+    g.strokeStyle = '#fff'; g.lineWidth = 18; g.lineCap = 'round'; g.beginPath(); g.moveTo(140, 545); g.lineTo(140, 84); g.lineTo(1050, 84); g.lineTo(1050, 545); g.stroke(); for (let i = 0; i < x.gw; i++) { const side = i % 2 ? 1 : -1; ball(g, 595 + side * (185 + (i >> 1) % 4 * 72 + rnd() * 14), 505 - Math.floor((i >> 1) / 4) * 74 + rnd() * 22, 36); }
+    put(x, figure('sad', [48, .9, .5], await x.head(x.keeper), x.mark[x.L], '1'), 595, 655, 1.12); burst(x, `${x.gw} GÓL`); } },
+  bus: { when: x => !x.draw && x.gl <= 1 && x.gw - x.gl <= 3 && x.faces(x.W, 4).length >= 4, rare: true, cap: x => `${cap(the(x.m[x.W].team))} leparkolt a tizenhatosnál`, async draw(x) {
+    const { g } = x; rays(x, x.H, PW / 2, 300); crowd(x, x.H, 330); pitch(x, 500); g.strokeStyle = '#fff'; g.lineWidth = 14; g.strokeRect(110, 130, 970, 420); g.save(); g.shadowColor = '#0009'; g.shadowBlur = 20; box(g, 140, 170, 910, 390, 36, tone(x.H)); g.restore(); g.fillStyle = tone(x.H, -.14); g.fillRect(140, 440, 910, 70); g.fillStyle = '#ffffff30'; g.fillRect(170, 186, 850, 12);
+    const f = x.faces(x.W, 5); for (let i = 0; i < 5; i++) { const X = 172 + i * 168; box(g, X, 215, 154, 200, 14, '#a9d3ea'); if (f[i]) { g.save(); box(g, X, 215, 154, 200, 14); g.clip(); const h = (await x.head(f[i])).c, w = 142; g.drawImage(h, X + 6, 418 - w * h.height / h.width, w, w * h.height / h.width); g.restore(); } g.strokeStyle = '#1b2026'; g.lineWidth = 7; box(g, X, 215, 154, 200, 14); g.stroke(); }
+    fat(g, 46, '#fff'); g.fillText('ITT NINCS ÁTJÁRÁS', 595, 477, 700); for (const X of [310, 880]) { g.fillStyle = '#16191d'; g.beginPath(); g.arc(X, 562, 58, 0, 7); g.fill(); g.fillStyle = '#aeb6bd'; g.beginPath(); g.arc(X, 562, 27, 0, 7); g.fill(); } g.fillStyle = '#ffe27a'; g.beginPath(); g.arc(1030, 520, 16, 0, 7); g.fill(); burst(x, x.score, 1070, 100); } },
+  ship: { when: x => !x.draw && (x.a.kind.startsWith('back') || x.gw - x.gl >= 5) && x.faces(x.L, 3).length >= 3, rare: true, cap: x => x.a.kind.startsWith('back') ? 'Volt még hely a mentőcsónakban, de senki sem kereste' : `${cap(the(x.m[x.L].team))} a kapitánnyal együtt süllyedt`, async draw(x) {
+    const { g, rnd } = x, f = x.faces(x.L, 4), sky = g.createLinearGradient(0, 0, 0, 480); sky.addColorStop(0, '#0b1730'); sky.addColorStop(1, '#2c4c74'); g.fillStyle = sky; g.fillRect(0, 0, PW, PH); g.fillStyle = '#fff'; for (let i = 0; i < 90; i++) g.fillRect(rnd() * PW, rnd() * 300, 2.5, 2.5); g.beginPath(); g.arc(150, 110, 46, 0, 7); g.fillStyle = '#f5eecb'; g.fill();
+    poly(g, [[930, 470], [985, 300], [1035, 345], [1090, 230], [1190, 380], [1190, 520], [930, 520]], '#dcecf5'); poly(g, [[1090, 230], [1190, 380], [1190, 520], [1070, 520]], '#b4d0e2');
+    g.save(); g.translate(560, 420); g.rotate(-.2); for (const [i, X] of [[0, -150], [1, 0], [2, 150]]) { g.fillStyle = tone(x.hue[x.L]); g.fillRect(X - 28, -330, 56, 130); g.fillStyle = '#16191d'; g.fillRect(X - 28, -330, 56, 26); } box(g, -270, -215, 540, 120, 10, '#f3efe4'); poly(g, [[-420, -110], [420, -110], [330, 130], [-330, 130]], '#20262d'); g.fillStyle = tone(x.hue[x.L]); g.fillRect(-415, -110, 830, 16); fat(g, 44, '#fff'); g.fillText(x.m[x.L].team.toLocaleUpperCase('hu'), 0, -50, 640); if (x.mark[x.L]) { g.save(); g.beginPath(); g.arc(-335, -45, 34, 0, 7); g.clip(); g.drawImage(x.mark[x.L], -369, -79, 68, 68); g.restore(); }
+    for (let i = 0; i < f.length; i++) sticker((await x.head(f[i])).c, -215 + i * 145, -92, 118, [.1, -.08, .06, -.1][i], g); g.restore();
+    for (const [Y, c] of [[470, '#1d4f7a'], [530, '#184468'], [595, '#123754']]) { g.fillStyle = c; g.beginPath(); g.moveTo(0, PH); g.lineTo(0, Y); for (let X = 0; X <= PW + 60; X += 60) g.quadraticCurveTo(X + 30, Y - 28, X + 60, Y); g.lineTo(PW, PH); g.fill(); } ball(g, 880, 585, 30); burst(x, x.score, 1062, 110); } },
+  lottery: { when: x => x.a.kind === 'pens', rare: true, cap: () => 'Az e heti nyerőszámokat a tizenegyespontról húzták', async draw(x) {
+    const { g, rnd } = x, f = [...x.faces('home', 5), ...x.faces('away', 5)].sort((a, b) => a.name < b.name ? -1 : 1); rays(x, [275, .6, .35], PW / 2, 320); confetti(x, [48, .9, .55], 120); box(g, 420, 520, 350, 120, 18, '#b3131b'); fat(g, 46, '#fff'); g.fillText(`${Math.max(x.m.home.pens, x.m.away.pens)}–${Math.min(x.m.home.pens, x.m.away.pens)}`, 595, 582); g.beginPath(); g.arc(595, 290, 262, 0, 7); g.fillStyle = '#ffffff30'; g.fill(); g.strokeStyle = '#ffffffcc'; g.lineWidth = 12; g.stroke();
+    for (const [i, [X, Y]] of [[595, 290], [440, 230], [750, 235], [510, 420], [680, 425], [560, 130], [410, 360], [782, 360], [680, 128]].entries()) { const p = f[i]; g.beginPath(); g.arc(X, Y, 68, 0, 7); g.fillStyle = ['#ffd23f', '#ff6b5e', '#7de08a', '#7dc8ff'][i % 4]; g.fill(); if (p) { const h = (await x.head(p)).c, w = 96; g.save(); g.clip(); g.translate(X, Y); g.rotate(rnd() - .5); g.drawImage(h, -w / 2, 62 - w * h.height / h.width, w, w * h.height / h.width); g.restore(); } }
+    for (const [s, X] of [['home', 160], ['away', 1030]]) put(x, figure(s === x.W ? 'arms' : 'sad', x.hue[s], await x.head(x.by(s, p => p.rating ?? 0)[0]), x.mark[s], ''), X, 640, .95); } },
+  heist: { when: x => !x.draw && (x.a.kind === 'rob' || x.gw - x.gl === 1), rare: true, cap: () => 'Az elkövető a három ponttal ismeretlen irányba távozott', async draw(x) {
+    const { g, rnd } = x; g.fillStyle = '#0f1830'; g.fillRect(0, 0, PW, PH); g.fillStyle = '#f5eecb'; g.beginPath(); g.arc(90, 95, 56, 0, 7); g.fill(); for (let X = 0; X < PW; X += 120) { const h = 170 + rnd() * 220; g.fillStyle = '#1a2747'; g.fillRect(X, 540 - h, 112, h); g.fillStyle = '#ffd76a'; for (let q = 0; q < 8; q++) if (rnd() > .45) g.fillRect(X + 18 + (q % 2) * 46, 560 - h + (q >> 1) * 44, 24, 24); } g.fillStyle = '#2a2f38'; g.fillRect(0, 540, PW, 140); g.fillStyle = '#ffffffb0'; for (let X = 20; X < PW; X += 160) g.fillRect(X, 600, 90, 9); poly(g, [[0, 420], [560, 560], [0, 660]], '#ffe98a33');
+    g.save(); g.shadowColor = '#0008'; g.shadowBlur = 14; g.fillStyle = '#b99a62'; g.beginPath(); g.ellipse(1010, 285, 135, 145, .2, 0, 7); g.fill(); g.restore(); fat(g, 62, '#4a3512'); g.fillText('3', 1035, 250); fat(g, 50, '#4a3512'); g.fillText('PONT', 1040, 310, 180);
+    put(x, figure('plane', x.H, await x.head(x.star[0]), x.mark[x.W], '', { mask: true }), 720, 645, 1.12, .06); put(x, figure('arms', [222, .55, .3], await x.head(x.sad[0]), null, '', { police: true }), 255, 640, 1); burst(x, x.score, 560, 105); } },
+  goliath: { when: x => !x.draw && ['upset', 'broke', 'rob'].includes(x.a.kind) && x.src(x.sad[0]), rare: true, cap: x => `${surname(x.sad[0].name)} még mindig keresi, honnan jött`, async draw(x) {
+    const { g } = x; rays(x, [30, .5, .5], 250, 480); g.fillStyle = '#c79a5b'; g.fillRect(0, 560, PW, 120); g.fillStyle = '#b1854a'; for (let i = 0; i < 40; i++) g.fillRect(i * 31 % PW, 575 + i * 47 % 80, 26, 5); put(x, figure('sad', x.hue[x.L], await x.head(x.sad[0]), x.mark[x.L], ''), 830, 780, 1.55, .1); put(x, figure('point', x.H, await x.head(x.star[0]), x.mark[x.W], ''), 215, 645, .72);
+    g.strokeStyle = '#fff'; g.lineWidth = 6; g.setLineDash([16, 14]); g.beginPath(); g.moveTo(290, 380); g.quadraticCurveTo(480, 70, 690, 190); g.stroke(); g.setLineDash([]); ball(g, 700, 200, 36); burst(x, x.score, 470, 480); } },
+  flight: { when: x => x.star[0]?.goals >= 2 && ['herobig', 'late', 'et', 'hat', 'back2', 'back1'].includes(x.a.kind), rare: true, cap: x => `Nem madár, nem repülő: ${surname(x.star[0].name)}`, async draw(x) {
+    const { g, rnd } = x, sky = g.createLinearGradient(0, 0, 0, PH); sky.addColorStop(0, '#2b79c9'); sky.addColorStop(1, '#bfe3f7'); g.fillStyle = sky; g.fillRect(0, 0, PW, PH); g.fillStyle = '#ffffffd0'; for (const [X, Y, k] of [[170, 130, 1], [960, 170, 1.2], [620, 70, .7], [1080, 420, .8]]) for (const [a, b, q] of [[0, 0, 40], [44, 8, 32], [-44, 10, 30], [14, -22, 34]]) { g.beginPath(); g.arc(X + a * k, Y + b * k, q * k, 0, 7); g.fill(); }
+    for (let X = -10; X < PW; X += 92) { const h = 70 + rnd() * 160; g.fillStyle = tone(x.H, -.12 + rnd() * .08); g.fillRect(X, PH - h, 86, h); g.fillStyle = '#ffffff55'; for (let Y = PH - h + 14; Y < PH - 16; Y += 30) for (const q of [14, 48]) g.fillRect(X + q, Y, 18, 14); }
+    g.strokeStyle = '#ffffffa0'; g.lineWidth = 7; g.lineCap = 'round'; for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(40 + i * 28, 420 + i * 24); g.lineTo(240 + i * 22, 340 + i * 26); g.stroke(); } put(x, figure('point', x.H, await x.head(x.star[0]), x.mark[x.W], goalsOn(x.star[0]), { cape: true }), 640, 610, 1.16, .62); burst(x, `${x.star[0].goals} GÓL`); } },
+  red: { when: x => x.sent && x.src(x.sent), rare: true, cap: x => `${surname(x.sent.name)} szerint hozzá sem ért`, async draw(x) {
+    const { g } = x, s = x.sent.s; rays(x, [356, .75, .4], 330, 260); crowd(x, x.hue[s]); pitch(x); put(x, figure('shrug', x.hue[s], await x.head(x.sent), x.mark[s], ''), 760, 655, 1.28); g.save(); g.translate(300, 330); g.rotate(-.13); g.strokeStyle = '#16191d'; g.lineCap = 'round'; g.lineWidth = 96; g.beginPath(); g.moveTo(-30, 460); g.lineTo(0, 130); g.stroke(); g.strokeStyle = '#e0b08a'; g.lineWidth = 74; g.beginPath(); g.moveTo(0, 130); g.lineTo(4, 62); g.stroke(); box(g, -95, -250, 190, 270, 16, '#fff'); box(g, -86, -241, 172, 252, 12, '#d8121c'); g.lineWidth = 27; for (const X of [-46, -14, 18, 50]) { g.beginPath(); g.moveTo(X, 58); g.lineTo(X, 8); g.stroke(); } g.restore(); burst(x, 'KI!'); } },
+  versus: { when: x => (x.draw || x.gw - x.gl <= 2) && x.src(x.by('home', p => p.goals)[0]) && x.src(x.by('away', p => p.goals)[0]), cap: x => `${nameOf(x.m.home_user)} és ${nameOf(x.m.away_user)} ismét szorítóba lépett`, async draw(x) {
+    const { g, rnd } = x; for (const [s, k] of [['home', 0], ['away', 1]]) { g.save(); g.beginPath(); (k ? [[655, 0], [PW, 0], [PW, PH], [535, PH]] : [[0, 0], [655, 0], [535, PH], [0, PH]]).forEach(p => g.lineTo(...p)); g.clip(); g.fillStyle = tone(x.hue[s], -.08); g.fillRect(0, 0, PW, PH); g.fillStyle = tone(x.hue[s], .06); for (let i = 0; i < 14; i++) poly(g, [[i * 100, 0], [i * 100 + 45, 0], [i * 100 - 75, PH], [i * 100 - 120, PH]], g.fillStyle);
+      const p = x.by(s, q => q.goals)[0]; if (x.mark[s]) { g.globalAlpha = .25; g.beginPath(); g.arc(k ? 1010 : 180, 200, 150, 0, 7); g.clip(); g.drawImage(x.mark[s], k ? 860 : 30, 50, 300, 300); } g.restore(); sticker((await x.head(p)).c, k ? 890 : 300, 560, 370, k ? .05 : -.05, g); }
+    poly(g, [[650, -10], [560, 300], [610, 300], [530, PH + 10], [680, 260], [622, 260], [710, -10]], '#ffd91a'); g.fillStyle = '#101317e8'; g.fillRect(0, 565, PW, 104); fat(g, 62, '#fff'); g.fillText(nameOf(x.m.home_user).toLocaleUpperCase('hu'), 270, 620, 430); g.fillText(nameOf(x.m.away_user).toLocaleUpperCase('hu'), 920, 620, 430); fat(g, 70, '#ffd91a'); g.fillText(x.score, 595, 620, 190); } },
+  album: { when: x => !x.draw && x.faces(x.W, 5).length >= 5, cap: () => 'Aki cserélne, jelentkezzen a szerkesztőségben', async draw(x) {
+    const { g } = x, f = x.faces(x.W, 5); g.fillStyle = tone(x.H, -.1); g.fillRect(0, 0, PW, PH); g.fillStyle = tone(x.H, -.02); for (let i = 0; i < 12; i++) poly(g, [[i * 140 - 200, 0], [i * 140 - 130, 0], [i * 140 + 90, PH], [i * 140 + 20, PH]], g.fillStyle); g.fillStyle = '#fff'; g.fillRect(0, 26, PW, 84); fat(g, 52, tone(x.H, -.12)); g.fillText(x.m[x.W].team.toLocaleUpperCase('hu') + ' MATRICAALBUM', 595, 70, 1080);
+    for (let i = 0; i < 6; i++) { const X = 215 + (i % 3) * 380, Y = 262 + (i > 2 ? 268 : 0), p = f[i]; g.save(); g.translate(X, Y); g.rotate([-.04, .03, -.02, .035, -.03, .05][i]); if (!p) { g.strokeStyle = '#fff'; g.lineWidth = 4; g.setLineDash([14, 10]); g.strokeRect(-150, -122, 300, 244); fat(g, 34, '#fff'); g.fillText('HIÁNYZIK:', 0, -18); g.fillText(`${x.m[x.L].team} védelme`, 0, 28, 270); g.restore(); continue; }
+      g.shadowColor = '#0008'; g.shadowBlur = 14; g.fillStyle = '#fff'; g.fillRect(-150, -122, 300, 244); g.shadowColor = 'transparent'; g.fillStyle = tone(x.H, .12); g.fillRect(-140, -112, 280, 178); g.save(); g.beginPath(); g.rect(-140, -112, 280, 178); g.clip(); const h = (await x.head(p)).c, w = 142; g.drawImage(h, -w / 2, 72 - w * h.height / h.width, w, w * h.height / h.width); g.restore(); fat(g, 30, '#16191d'); g.fillText(surname(p.name), 0, 94, 200); if (p.rating != null) { box(g, 84, -106, 50, 40, 6, '#ffd91a'); fat(g, 24, '#16191d'); g.fillText(fmt(p.rating), 109, -85, 46); } if (p.goals) for (let k = 0; k < Math.min(p.goals, 4); k++) ball(g, -122, -90 + k * 34, 14); g.restore(); } } },
+};
+function sceneParts(m) { // amiből a jelenetek válogatnak
+  const a = newsroom().get(m.id), { W, L } = a, games = playerRows([m]).flatMap(p => p.games), src = p => p && faceOf(p.name, m[p.s].team).src;
+  const by = (s, f) => games.filter(p => p.s === s).sort((x, y) => f(y) - f(x) || !!src(y) - !!src(x) || (y.rating ?? 0) - (x.rating ?? 0)), out = m.events.find(e => e.type === 'red' && e.player);
+  return { m, a, W, L, src, by, draw: winner(m) == null, gw: m[W].goals, gl: m[L].goals, score: `${m.home.goals}–${m.away.goals}`, place: m.home.team, star: by(W, p => p.goals), sad: by(L, p => (src(p) ? 100 : 0) + (p.ovr ?? 0)).filter(p => p.pos !== 'GK'),
+    keeper: games.find(p => p.s === L && p.pos === 'GK'), sent: out && games.find(p => p.s === out.side && key(p.name) === key(out.player)), faces: (s, n) => by(s, p => p.goals * 2 + (p.assists || 0)).filter(src).slice(0, n) };
+}
+const sceneOf = id => once('scenes', () => {
+  const last = {}, out = new Map; D.all.forEach((m, i) => {
+    const x = sceneParts(m), ok = Object.keys(SCENES).filter(k => SCENES[k].when(x)), ago = k => i - (last[k] ?? -99), rank = k => ago(k) + (SCENES[k].rare && ago(k) > 8 ? 100 : 0);
+    const pick = ok.sort((a, b) => rank(b) - rank(a))[0]; last[pick] = i; out.set(m.id, pick);
+  }); return out;
+}).get(id);
+async function drawPhoto(m, name = sceneOf(m.id)) {
+  const [c, g] = canvas(PW, PH), x = sceneParts(m); let seed = m.id * 7919 + 13; g.lineJoin = 'round';
+  const mark = { home: await teamCrest(m.home.team), away: await teamCrest(m.away.team) }, hue = { home: teamHue(mark.home, m.home.team), away: teamHue(mark.away, m.away.team) };
+  await SCENES[name].draw({ ...x, g, mark, hue, H: hue[x.W], rnd: () => (seed = seed * 16807 % 2147483647) / 2147483647, head: async p => { const i = x.src(p) && await artImg(x.src(p)); return i ? cutHead(i) : plain(); } });
   return c;
 }
 function pressPhoto(m) { if (!photos.has(m)) photos.set(m, drawPhoto(m)); return photos.get(m); } // újratöltéskor új meccsobjektum jön, így a javítás is látszik
 async function hangPhotos() {
   for (const f of $$('[data-photo]')) {
     const m = D.all.find(x => x.id === +f.dataset.photo), p = m && await pressPhoto(m).catch(e => console.warn('Fotó:', e)); if (!f.isConnected) return; if (!p) continue;
-    const i = new Image; i.alt = `Rajzolt gólöröm: ${m.home.team}–${m.away.team}`; i.src = p.toDataURL('image/jpeg', .9); f.replaceChildren(i);
+    const i = new Image; i.alt = `Montázs a meccsről: ${m.home.team}–${m.away.team}`; i.src = p.toDataURL('image/jpeg', .9); f.replaceChildren(i);
   }
 }
 const photo = (m, cls = '') => `<div class="ph ${cls}" data-photo="${m.id}"><div class="nophoto">${crest(m.home.team, 'lg')}<b>${m.home.goals}–${m.away.goals}</b>${crest(m.away.team, 'lg')}</div></div>`;
@@ -1287,7 +1375,7 @@ function article(id) {
   const a = newsroom().get(+id); if (!a) return '<section class="card"><h1>Nincs ilyen cikk</h1><a href="#ujsag">Vissza a címlapra</a></section>';
   const { m } = a, list = D.all, i = list.indexOf(m), nav = (x, t) => x ? `<a href="#ujsag/${x.id}">${t}</a>` : '<span></span>', rows = live(a);
   return `<article class="paper">${mast(esc(day(m)), true)}<p class="kicker">${esc(a.kicker)}</p><h1>${esc(a.head)}</h1><p class="lead">${esc(a.lead)}</p>
-  <div class="artgrid"><div>${photo(m)}<p class="cap2">${a.hero ? `${esc(a.hero.name)} (${esc(a.hero.m[a.hero.s].team)}) ${num(a.hero.goals)} góllal zárt. ` : ''}<span>Montázs: a kanapéról, a mezen a góljaik száma</span></p><div class="cols">${a.paras.map(p => `<p>${esc(p)}</p>`).join('')}</div>${protocol(a)}</div>
+  <div class="artgrid"><div>${photo(m)}<p class="cap2">${a.hero ? `${esc(a.hero.name)} (${esc(a.hero.m[a.hero.s].team)}) ${num(a.hero.goals)} góllal zárt. ` : ''}${esc(SCENES[sceneOf(m.id)].cap(sceneParts(m)))}. <span>Montázs: a kanapéról</span></p><div class="cols">${a.paras.map(p => `<p>${esc(p)}</p>`).join('')}</div>${protocol(a)}</div>
   <aside><div class="livebox"><div id="livehead"><i>ÉLŐ</i>${crest(m.home.team, 'sm')}<b>${m.home.goals}–${m.away.goals}</b>${crest(m.away.team, 'sm')}<small>Vége</small></div><button type="button" data-live="${m.id}">Lejátszás élőben</button><h3>Percről percre</h3><ol id="live">${rows.reverse().map(r => liveRow(r)).join('')}</ol></div></aside></div>
   <div class="row artnav">${nav(list[i - 1], 'Előző meccs')}<a href="#meccs/${m.id}">Statisztikák</a><button type="button" data-poster="${m.id}">Letöltés képként</button>${nav(list[i + 1], 'Következő meccs')}</div></article>`;
 }
@@ -1492,11 +1580,12 @@ const qrSvg = t => { const m = qrCode(t), n = m.length + 8; return `<svg class="
 
 let T = null, tipSeen = '', tipAt = 0;
 const tipForm = { a: null, b: null, ta: '', tb: '' }, odd = n => n.toLocaleString('hu-HU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const pickName = (r, p) => p === 'draw' ? 'Döntetlen' : p === 'home' ? r.home_name : r.away_name;
+const optionOf = (r, k) => r.options.find(o => o.key === k), TOP3 = ['home', 'draw', 'away'];
 const knownTeam = t => { for (const m of [...D.all].reverse()) for (const s of SIDES) if (key(m[s].team) === key(t)) return m[s].team; return t.trim(); };
 async function pollTips() {
   if (!location.hash.startsWith('#tipp') || document.hidden) return;
   let n; try { n = await api('GET', '/api/tipp'); } catch (x) { if (!T && $('#tipps')) $('#tipps').innerHTML = `<section class="card"><p style="margin:0">${x.message === 'Nincs ilyen oldal' ? 'A tippeléshez indítsd újra a programot: Beállítások, FC Napló leállítása, majd az asztali ikon.' : esc(x.message)}</p></section>`; return; }
+  if (!n.profiles) { $('#tipps').innerHTML = '<section class="card"><p style="margin:0">Frissült a tippelés. Indítsd újra a programot: Beállítások, FC Napló leállítása, majd az asztali ikon.</p></section>'; return; }
   T = n; tipAt = Date.now(); const seen = JSON.stringify({ ...n, rounds: n.rounds.map(r => ({ ...r, left: r.open })) });
   if (seen !== tipSeen || !$('#tipps')?.firstElementChild) { const played = new Set(n.rounds.filter(r => r.played).map(r => r.played.id)); if ([...played].some(id => !D.all.some(m => m.id === id))) await load().catch(() => 0); tipSeen = seen; drawTips(); }
   tickTips();
@@ -1506,15 +1595,17 @@ setInterval(pollTips, 3000); setInterval(tickTips, 1000);
 function oddsPreview() {
   const { a, b, ta, tb } = tipForm; if (!ta.trim() || !tb.trim()) return '<p class="muted" style="margin:0">Írd be mindkét csapatot, és itt lesznek az oddsok.</p>';
   const o = outlook(a, b, knownTeam(ta), knownTeam(tb)), known = teamOvrs(), miss = [ta, tb].filter(t => !known.has(key(t)));
-  return `${oddsBoxes({ home_name: nameOf(a), away_name: nameOf(b), odds: o.odds })}${miss.length ? `<p class="muted small">Ennek a csapatnak még nem ismert az ereje: ${esc(miss.join(', '))}. Az oddsban ezért nem számít.</p>` : ''}${whyOdds(o.why)}`;
+  return `<div class="odds">${[nameOf(a), 'Döntetlen', nameOf(b)].map((n, i) => `<div><small>${esc(n)}</small><b>${odd(o.odds[TOP3[i]])}</b></div>`).join('')}</div>${miss.length ? `<p class="muted small">Ennek a csapatnak még nem ismert az ereje: ${esc(miss.join(', '))}. Az oddsban ezért nem számít.</p>` : ''}${whyOdds(o.why)}<p class="muted small" style="margin-bottom:0">Gólokra, lapokra és más eseményekre is lehet majd tippelni.</p>`;
 }
-const oddsBoxes = r => `<div class="odds">${['home', 'draw', 'away'].map(p => `<div class="${r.result === p ? 'won' : ''}"><small>${esc(pickName(r, p))}</small><b>${odd(r.odds[p])}</b></div>`).join('')}</div>`;
+const oddsBoxes = r => `<div class="odds">${TOP3.map(p => { const o = optionOf(r, p); return `<div class="${o.won ? 'won' : ''}"><small>${esc(o.label)}</small><b>${odd(o.odds)}</b></div>`; }).join('')}</div>${sideBoxes(r)}`;
+const sideBoxes = r => { const g = new Map; r.options.filter(o => !TOP3.includes(o.key)).forEach(o => g.set(o.group, [...g.get(o.group) || [], o])); return g.size ? `<details class="small sidebets"><summary>Gólok, lapok és a többi tipp</summary>${[...g].map(([t, l]) => `<h3>${esc(t)}</h3><div>${l.map(o => `<span class="${o.won ? 'won' : ''}">${esc(o.label)} <b>${odd(o.odds)}</b></span>`).join('')}</div>`).join('')}</details>` : ''; };
 const whyOdds = why => why.length ? `<details class="small"><summary>Miből jöttek ki az oddsok?</summary><ul class="why" style="margin-top:8px">${why.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : '';
 function tipTable() {
   const t = T.table; if (!t.length) return '<p class="muted" style="margin:0">Még senki sem lépett be tippelni.</p>';
   return `<div class="scroll"><table><tr><th class="n">#</th><th>Tippelő</th><th class="n">Pont</th><th class="n">Talált</th><th class="n">Arány</th><th class="n">Legjobb találat</th><th class="n">Sorozat</th>${T.url ? '<th></th>' : ''}</tr>${t.map((x, i) => `<tr><td class="n muted">${i + 1}</td><td>${esc(x.name)}</td><td class="n score">${odd(x.points)}</td><td class="n">${x.hits} / ${x.tips}</td><td class="n">${x.tips ? fmt(100 * x.hits / x.tips, 0) + '%' : '–'}</td><td class="n">${x.best ? odd(x.best) : '–'}</td><td class="n">${x.streak || '–'}</td>${T.url ? `<td class="n"><button type="button" data-tipfree="${x.id}">Új telefon</button> <button type="button" class="danger" data-tipdel="${x.id}">Törlés</button></td>` : ''}</tr>`).join('')}</table></div>`;
 }
-const tipList = r => r.tips.length ? `<ul class="tiplist">${r.tips.map(t => `<li class="${r.result && t.pick ? t.pick === r.result ? 'hit' : 'miss' : ''}">${esc(t.name)}${t.pick ? `<small>${esc(pickName(r, t.pick))}${t.pick === r.result ? ` · +${odd(r.odds[t.pick])}` : ''}</small>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Még nincs tipp.</p>';
+const tipList = r => r.tips.length ? `<ul class="tiplist">${r.tips.map(t => { const o = t.pick && optionOf(r, t.pick); return `<li class="${o && r.result ? o.won == null ? '' : o.won ? 'hit' : 'miss' : ''}">${esc(t.name)}${o ? `<small>${esc(tipText(o))}${r.result ? o.won ? ` · +${odd(o.odds)}` : o.won == null ? ' · nem derült ki, nem számít' : '' : ` · ${odd(o.odds)}`}</small>` : ''}</li>`; }).join('')}</ul>` : '<p class="muted">Még nincs tipp.</p>';
+const tipText = o => o.key.startsWith('goals') ? o.label + ' gól' : o.key.startsWith('yellow') ? o.label + ' sárga lap' : o.label;
 const tipSide = (r, s) => `<div class="side">${crest(r[s + '_team'], 'lg')}<div>${esc(r[s + '_name'])}<div class="small muted">${esc(r[s + '_team'])}</div></div></div>`;
 const tipScore = r => { const p = r.played; return `${p.flip ? p.away : p.home} : ${p.flip ? p.home : p.away}`; };
 function tipMatch(r) { // melyik mentett meccs dönti el
@@ -1530,9 +1621,9 @@ function drawTips() {
     <h3>${now.tips.length ? `${now.tips.length} tipp érkezett` : 'Tippek'}${now.open && now.tips.length ? ', lezárás után látszik, ki mire tett' : ''}</h3>${tipList(now)}
     <div class="row">${now.open ? `<button type="button" class="primary" data-tipset="close" data-id="${now.id}">Kezdődik a meccs, lezárás</button><button type="button" data-tipset="extend" data-id="${now.id}">Még 5 perc</button>` : ''}<button type="button" class="danger" data-tipset="void" data-id="${now.id}">Érvénytelen</button></div>${now.open ? '' : `<p class="muted small">A meccs mentése után magától kiosztja a pontokat.</p>${tipMatch(now)}`}</div>${qrBox()}</section>` : ''}
   ${now?.open ? '' : `<section class="card"><h2>${now ? 'Következő meccs' : 'Kik játszanak?'}</h2><form id="tipnew"><div class="grid2">${[['a', 'ta', 'Hazai'], ['b', 'tb', 'Vendég']].map(([u, t, l]) => `<div class="row tipside"><label class="f">${l}<select data-tip-f="${u}">${opts(D.players.map(p => [p.id, p.name]), tipForm[u])}</select></label><label class="f">Csapat<input data-tip-f="${t}" list="dl-teams" maxlength="60" required placeholder="Csapat neve" value="${esc(tipForm[t])}"></label></div>`).join('')}</div><div id="oddsbox">${oddsPreview()}</div><button class="primary" style="margin-top:14px">Tippelés indítása</button></form></section>`}
-  ${now ? '' : `<section class="card tipnow"><div><h2>Így megy</h2><ul class="why"><li>Állítsd be, kik és milyen csapattal játszanak, aztán indítsd el a tippelést.</li><li>A többiek beolvassák a QR-kódot, beírják a nevüket, és tippelnek. Ugyanazon a Wi-Fin kell lenniük.</li><li>Meccsenként mindenkinek egy tippje van, és nem módosítható.</li><li>Találatért annyi pont jár, amennyi az odds. Mellément tippért nulla.</li><li>Aki játszik, a saját meccsén csak magára tippelhet.</li></ul></div>${qrBox()}</section>`}
-  <section class="card"><h2>Tippelők ranglistája</h2>${tipTable()}${T.url ? '<p class="muted small" style="margin-bottom:0">Az Új telefon gomb leválasztja a régit, utána ugyanazzal a névvel máshonnan is be lehet lépni.</p>' : ''}</section>
-  ${past.length ? `<section class="card"><h2>Korábbi tippek</h2>${past.map(r => `<details class="tipold"><summary>${esc(r.home_name)} <b class="score">${r.played ? tipScore(r) : '–'}</b> ${esc(r.away_name)} <small>${esc(r.home_team)} – ${esc(r.away_team)} · ${r.result ? `${r.tips.filter(t => t.pick === r.result).length} / ${r.tips.length} talált` : 'eredményre vár'}</small></summary>${oddsBoxes(r)}${tipList(r)}<div class="row">${tipMatch(r)}<button type="button" class="danger" data-tipset="void" data-id="${r.id}">Érvénytelen</button></div></details>`).join('')}</section>` : ''}`;
+  ${now ? '' : `<section class="card tipnow"><div><h2>Így megy</h2><ul class="why"><li>Állítsd be, kik és milyen csapattal játszanak, aztán indítsd el a tippelést.</li><li>A többiek beolvassák a QR-kódot, kiválasztják magukat a játékosok közül, és tippelnek. Ugyanazon a Wi-Fin kell lenniük.</li><li>Aki nincs a listában, azt a Beállításokban veheted fel.</li><li>Tippelni lehet a győztesre, a gólok vagy a lapok számára, vagy arra, hogy mi történik. Meccsenként mindenkinek egy tippje van, és nem módosítható.</li><li>Találatért annyi pont jár, amennyi az odds. Mellément tippért nulla.</li><li>Aki játszik, a saját meccsén csak a saját győzelmére tippelhet.</li></ul></div>${qrBox()}</section>`}
+  <section class="card"><h2>Tippelők ranglistája</h2>${tipTable()}${T.url ? '<p class="muted small" style="margin-bottom:0">Az Új telefon gomb leválasztja a régit, utána ugyanazzal a profillal máshonnan is be lehet lépni.</p>' : ''}</section>
+  ${past.length ? `<section class="card"><h2>Korábbi tippek</h2>${past.map(r => `<details class="tipold"><summary>${esc(r.home_name)} <b class="score">${r.played ? tipScore(r) : '–'}</b> ${esc(r.away_name)} <small>${esc(r.home_team)} – ${esc(r.away_team)} · ${r.result ? `${r.tips.filter(t => optionOf(r, t.pick)?.won).length} / ${r.tips.length} talált` : 'eredményre vár'}</small></summary>${oddsBoxes(r)}${tipList(r)}<div class="row">${tipMatch(r)}<button type="button" class="danger" data-tipset="void" data-id="${r.id}">Érvénytelen</button></div></details>`).join('')}</section>` : ''}`;
   tickTips();
 }
 const qrBox = () => T.url ? `<div class="qrbox">${qrSvg(T.url)}<b>Olvasd be, és tippelj!</b><small>${esc(T.url)}</small></div>` : '';
@@ -1557,7 +1648,7 @@ async function tipClick(d) {
   try {
     if (d.tipset) await api('PUT', '/api/rounds/' + d.id, { [d.tipset]: true });
     else await api(d.tipfree ? 'PUT' : 'DELETE', '/api/tipsters/' + (d.tipfree || d.tipdel), d.tipfree ? {} : undefined);
-    if (d.tipfree) toast('Leválasztva. Most már új telefonról is beléphet ezzel a névvel.');
+    if (d.tipfree) toast('Leválasztva. Most már új telefonról is beléphet.');
     await pollTips();
   } catch (x) { toast(x.message); }
   return true;

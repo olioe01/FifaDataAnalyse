@@ -204,8 +204,8 @@ class Http(unittest.TestCase):
 
     def test_tips(self):
         ids = [self.call("POST", "/api/players", {"name": n})[1]["id"] for n in ("Tippes A", "Tippes B")]
-        base = {"home_user": ids[0], "away_user": ids[1], "home_team": "A", "away_team": "B", "odds": {"home": 1.5, "draw": 9, "away": 2.754}, "why": ["ok"]}
-        for b in ({"away_user": ids[0]}, {"away_user": 999}, {"home_team": ""}, {"odds": {"home": 1, "draw": 9, "away": 2}}, {"odds": None}):
+        base = {"home_user": ids[0], "away_user": ids[1], "home_team": "A", "away_team": "B", "odds": {"home": 1.5, "draw": 9, "away": 2.754, "goals:0-4": 4, "red": 3}, "why": ["ok"]}
+        for b in ({"away_user": ids[0]}, {"away_user": 999}, {"home_team": ""}, {"odds": {"home": 1, "draw": 9, "away": 2}}, {"odds": None}, {"odds": {**base["odds"], "goals:1-2": 3}}):
             with self.subTest(b=b):
                 self.assertEqual(self.call("POST", "/api/rounds", {**base, **b})[0], 400)
         rid = self.call("POST", "/api/rounds", base)[1]["id"]
@@ -224,13 +224,15 @@ class Http(unittest.TestCase):
                 self.assertEqual(phone(method, path, None if method == "GET" else {}, key)[0], 403)
         self.assertEqual(phone("GET", "/tipp", cookie=key)[0], 200)
         self.assertIsNone(phone("GET", "/api/tipp", cookie=key)[1]["url"])
-        self.assertEqual(phone("POST", "/api/tipp/join", {"name": "x" * 9000}, key)[0], 400)
-        join = lambda n: phone("POST", "/api/tipp/join", {"name": n}, key)
+        self.assertEqual(phone("POST", "/api/tipp/join", {"player": "x" * 9000}, key)[0], 400)
+        pid = {"tippes b": ids[1], **{n: self.call("POST", "/api/players", {"name": n})[1]["id"] for n in ("Néző", "Másik", "Késő")}}
+        join = lambda n: phone("POST", "/api/tipp/join", {"player": pid.get(n, n)}, key)
         who = {n: f"{key}; {join(n)[2]}" for n in ("Néző", "Másik", "tippes b")}
-        self.assertEqual((join("NÉZŐ")[0], join(" ")[0]), (400, 400))   # foglalt név, üres név
+        self.assertEqual([join(x)[0] for x in ("Néző", "Senki", 999, None)], [400] * 4)   # foglalt vagy nem létező profil
+        self.assertEqual({p["name"] for p in phone("GET", "/api/tipp", cookie=key)[1]["profiles"] if p["taken"]}, {"Néző", "Másik", "Tippes B"})
         tip = lambda n, pick: phone("POST", "/api/tipp", {"round": rid, "pick": pick}, who[n])[0]
         self.assertEqual(phone("POST", "/api/tipp", {"round": rid, "pick": "home"}, key)[0], 400)   # név nélkül
-        self.assertEqual([tip("Néző", "x"), tip("Néző", "away"), tip("Néző", "home"), tip("Másik", "home"), tip("tippes b", "home"), tip("tippes b", "away")], [400, 200, 400, 200, 400, 200])
+        self.assertEqual([tip("Néző", "injury"), tip("Néző", "away"), tip("Néző", "home"), tip("Másik", "goals:0-4"), tip("tippes b", "red"), tip("tippes b", "away")], [400, 200, 400, 200, 400, 200])
         r = phone("GET", "/api/tipp", cookie=who["Néző"])[1]["rounds"][0]
         self.assertEqual((r["open"], r["mine"], [t.get("pick") for t in r["tips"]]), (True, "away", [None] * 3))   # nyitva a többiek tippje rejtett
         self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"close": True})[0], 200)
@@ -243,7 +245,7 @@ class Http(unittest.TestCase):
         r = data["rounds"][0]
         self.assertEqual((r["played"]["id"], r["played"]["flip"], r["result"]), (mids[1], True, "away"))
         table = {t["name"]: (t["points"], t["hits"], t["tips"]) for t in data["table"]}
-        self.assertEqual(table, {"Néző": (2.75, 1, 1), "Másik": (0, 0, 1), "tippes b": (2.75, 1, 1), "Késő": (0, 0, 0)})
+        self.assertEqual(table, {"Néző": (2.75, 1, 1), "Másik": (4, 1, 1), "Tippes B": (2.75, 1, 1), "Késő": (0, 0, 0)})
         self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"match": mids[0]})[0], 200)   # kézzel átállítva
         self.assertEqual(self.call("GET", "/api/tipp")[1]["rounds"][0]["result"], "home")
         self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"match": 999999})[0], 400)
@@ -256,6 +258,23 @@ class Http(unittest.TestCase):
         self.assertNotIn("token", json.dumps(self.call("GET", "/api/export")[1]))
         for i in mids:
             self.call("DELETE", f"/api/matches/{i}")
+
+    def test_markets(self):
+        def won(key, events=(), h=2, a=1, stats=(), **kw):
+            goal = lambda side, minute, p, **x: {"type": "goal", "side": side, "minute": minute, "player": p, **x}
+            events = [goal(*e[:3], **(e[3] if len(e) > 3 else {})) if isinstance(e, tuple) else e for e in events]
+            _, m = server.clean_match(match(home={"team": "A", "goals": h}, away={"team": "B", "goals": a}, events=events, stats=list(stats), **kw))
+            return server.market_won(key, m)
+        full = [("home", "9", "X"), ("home", "45+2", "X"), ("away", "84", "Y")]
+        yellow = {"type": "yellow", "side": "home", "minute": "5", "player": "Z"}
+        for args, want in ((("goals:0-4",), True), (("goals:5-6",), False), (("goals:9-", (), 6, 5), True), (("early", full), True), (("late", full), False), (("late", full[:2]), None),
+                           (("late", [*full[:2], ("away", "90+4", "Y")]), True), (("penalty", full), False), (("penalty", [*full[:2], ("away", "84", "Y", {"penalty": True})]), True),
+                           (("hattrick", full), False), (("hattrick", [*full, ("home", "50", "X")], 3, 1), True), (("hattrick", full[:1]), None), (("zero", (), 3, 0), True), (("rout", (), 5, 1), True), (("rout",), False),
+                           (("yellow:0-1", [yellow]), True), (("yellow:4-", [yellow], 2, 1, [{"label": "Sárga lapok", "home": 3, "away": 2}]), True), (("yellow:0-1",), None), (("red", full), False), (("red",), None),
+                           (("injury", full), False), (("extra", full), False), (("extra", [*full[:2], ("away", "101", "Y")]), True), (("extra",), None)):
+            with self.subTest(args=args):
+                self.assertIs(won(*args), want)
+        self.assertEqual(set(server.MARKETS), {k for k in server.MARKETS if won(k, full) is not None})
 
     def test_round_matching(self):
         r = lambda i, at, **kw: {"id": i, "home_user": 0, "away_user": 1, "created": at, "void": False, "match": None, **kw}
