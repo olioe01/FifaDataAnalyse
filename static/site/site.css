@@ -8,7 +8,7 @@ nav{justify-content:center;gap:0;background:var(--ink)} nav a{color:#e9e1ce;font
 main{max-width:1120px;padding:18px 24px 40px;gap:26px} main h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.01em} h2{font-size:22px;line-height:1.2}
 .card{border:0;border-top:3px double var(--ink);border-radius:0;padding:16px 0 0} a{color:var(--red)} .btn{border-radius:3px}
 .dateline{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 20px;font-size:15px;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:10px} .dateline .row{gap:4px 18px}
-.toplist{display:flex;flex-wrap:wrap;gap:6px 26px;color:inherit;text-decoration:none;font-variant-numeric:tabular-nums} .toplist small{color:var(--muted)} .toplist:hover b{text-decoration:underline}
+.toplist{display:flex;flex-wrap:wrap;gap:6px 26px;font-variant-numeric:tabular-nums} .toplist small{color:var(--muted)} .toplist a{color:inherit;text-decoration:none} .toplist a:hover b{text-decoration:underline}
 .up{color:var(--good)} .down{color:var(--red)} .up,.down{white-space:nowrap;font-size:.9em}
 .paper{padding:0;margin:0;background:none;overflow:visible} .paper .mast{display:none} .artnav a[href^="#meccs"]{display:none}
 .stand td{padding-block:11px;font-size:17px} .pts{font-weight:700;font-size:21px!important;font-variant-numeric:tabular-nums} .fm{display:flex;gap:3px} .fm i{font:700 11px/22px system-ui,"Segoe UI",sans-serif;width:22px;text-align:center;color:#fff;background:var(--draw)} .fm .w{background:var(--good)} .fm .l{background:var(--red)}
@@ -19,3 +19,12 @@ main{max-width:1120px;padding:18px 24px 40px;gap:26px} main h1{font-size:clamp(3
 .printing .paper .mast{display:flex} .printing .issue .paper{background:#f4efe3;padding:0 18px 14px} .printing .issue .mast{margin:0 -18px 14px}
 @media(max-width:700px){main{padding:14px 16px 32px} nav a{padding:10px 11px;font-size:15px} .issuebox ul{columns:1} .swaps{grid-template-columns:minmax(0,1fr)}}
 @media print{#strip,#foot{display:none}}
+/* játékosok, szűrő */
+.person{color:inherit;text-decoration:none} .person:hover{text-decoration:underline}
+.finder{align-items:end;gap:12px 18px} .finder label{display:grid;gap:4px;font-size:14px;color:var(--muted)} .finder select,.finder input{width:auto;min-width:150px;font-size:16px;padding:8px 10px;border-radius:3px} .sum{margin:0;font-size:18px}
+#found{display:grid;gap:22px} .issuebox h3{font-size:19px;margin:0 0 2px;border-bottom:3px double var(--ink);padding-bottom:8px} .issuebox h3 a{color:inherit;text-decoration:none} .issuebox h3 small{font-weight:400} .issuebox+.issuebox{margin-top:0} .card>.issuebox{margin-top:14px} .issuebox li{padding:0} .issuebox li a{display:flex;align-items:center;gap:12px;padding:9px 0} .mr{flex:1;min-width:0} .mr b,.mr small{display:block}
+.facts4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 26px} .facts4 small{display:block;color:var(--muted)} .facts4 b{display:block;font-size:30px;line-height:1.2;font-variant-numeric:tabular-nums} .facts4 b span{font-size:16px} .facts4 a{font-size:15px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 40px}
+.scorers5{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px 24px} .scorers5>div{display:flex;align-items:center;gap:10px} .scorers5 span:not(.face){flex:1;min-width:0} .scorers5 small{display:block;color:var(--muted)} .scorers5 strong{font-size:26px}
+.medals{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px 26px} .medals a{display:flex;gap:12px;color:inherit;text-decoration:none} .medals a:hover b{text-decoration:underline} .medals .pix{width:36px;height:36px} .medals small{display:block;color:var(--muted);line-height:1.35} details summary{cursor:pointer;padding:12px 0;color:var(--red)}
+@media(max-width:800px){.facts4{grid-template-columns:repeat(2,minmax(0,1fr))} .two{grid-template-columns:minmax(0,1fr)} .finder label{flex:1 1 140px} .finder select,.finder input{width:100%;min-width:0}}
