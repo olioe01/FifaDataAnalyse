@@ -1345,7 +1345,7 @@ function sceneParts(m) { // amiből a jelenetek válogatnak
     keeper: games.find(p => p.s === L && p.pos === 'GK'), sent: out && games.find(p => p.s === out.side && key(p.name) === key(out.player)), faces: (s, n) => by(s, p => p.goals * 2 + (p.assists || 0)).filter(src).slice(0, n) };
 }
 const sceneOf = id => once('scenes', () => {
-  const last = {}, out = new Map; D.all.forEach((m, i) => {
+  const last = {}, out = new Map, value = m => newsroom().get(m.id).value; evenings(D.all).flatMap(e => [...e].sort((a, b) => value(b) - value(a) || b.id - a.id)).forEach((m, i) => { // esténként hírérték szerint, hogy a címlap képei különbözzenek
     const x = sceneParts(m), ok = Object.keys(SCENES).filter(k => SCENES[k].when(x)), ago = k => i - (last[k] ?? -99), rank = k => ago(k) + (SCENES[k].rare && ago(k) > 8 ? 100 : 0);
     const pick = ok.sort((a, b) => rank(b) - rank(a))[0]; last[pick] = i; out.set(m.id, pick);
   }); return out;
@@ -1379,16 +1379,31 @@ function article(id) {
   <aside><div class="livebox"><div id="livehead"><i>ÉLŐ</i>${crest(m.home.team, 'sm')}<b>${m.home.goals}–${m.away.goals}</b>${crest(m.away.team, 'sm')}<small>Vége</small></div><button type="button" data-live="${m.id}">Lejátszás élőben</button><h3>Percről percre</h3><ol id="live">${rows.reverse().map(r => liveRow(r)).join('')}</ol></div></aside></div>
   <div class="row artnav">${nav(list[i - 1], 'Előző meccs')}<a href="#meccs/${m.id}">Statisztikák</a><button type="button" data-poster="${m.id}">Letöltés képként</button>${nav(list[i + 1], 'Következő meccs')}</div></article>`;
 }
+/* az egész lapszám egyben: címlap, utána minden cikk külön oldalon; a böngésző nyomtatója menti PDF-be */
+function printPage(i) {
+  const ms = evenings(D.all)[i], news = newsroom(), hash = location.hash; if (!ms) return empty();
+  const list = ms.map(m => news.get(m.id)).sort((a, b) => b.value - a.value || b.m.id - a.m.id);
+  setTimeout(async () => {
+    await hangPhotos(); await Promise.all($$('img', main).map(x => x.decode?.().catch(() => 0))); await artQueue;
+    const b = $('#printnow'); if (!b || location.hash !== hash) return; b.disabled = false; b.textContent = 'Mentés PDF-be'; printIssue(i);
+  });
+  return `<div class="row between printbar"><span class="muted">A megnyíló ablakban célként a „Mentés PDF-ként” lehetőséget válaszd. iPaden a nyomtatási képen koppints a megosztás ikonra.</span><div class="row"><a class="btn" href="#ujsag/e${i}">Vissza</a><button type="button" class="primary" id="printnow" data-print="${i}" disabled>Készülnek a képek…</button></div></div><div class="issue">${frontPage(i)}${list.map(a => article(a.m.id)).join('')}</div>`;
+}
+function printIssue(i) { const old = document.title; document.title = `Nemzeti Kanapé, ${i + 1}. szám`; addEventListener('afterprint', () => { document.title = old; }, { once: true }); print(); }
 function newsPage(id) {
-  const ev = evenings(D.all); if (!ev.length) return empty(); setTimeout(hangPhotos);
+  const ev = evenings(D.all); if (!ev.length) return empty(); const pdf = location.hash.match(/^#ujsag\/e(\d+)\/pdf$/);
+  if (pdf) return printPage(+pdf[1]); setTimeout(hangPhotos);
   if (id && !/^e\d+$/.test(id)) return article(id);
-  const i = id && ev[+id.slice(1)] ? +id.slice(1) : ev.length - 1, ms = ev[i], news = newsroom(), all = ms.map(m => news.get(m.id)).sort((a, b) => b.value - a.value || b.m.id - a.m.id), [first, ...rest] = all, link = (a, t) => `<a href="#ujsag/${a.m.id}">${t}</a>`;
+  const i = id && ev[+id.slice(1)] ? +id.slice(1) : ev.length - 1, best = ev[i].map(m => newsroom().get(m.id)).sort((a, b) => b.value - a.value || b.m.id - a.m.id)[0];
+  return `<div class="row between"><span class="muted">Minden este új lapszám.</span><div class="row filters"><select data-issue aria-label="Lapszám">${ev.map((e, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${k + 1}. szám, ${esc(day(e[0]))}</option>`).reverse().join('')}</select><button type="button" data-poster="${best.m.id}">Címlap képként</button><a class="btn primary" href="#ujsag/e${i}/pdf">Egész lapszám PDF-ben</a></div></div>${frontPage(i)}`;
+}
+function frontPage(i) {
+  const ev = evenings(D.all), ms = ev[i], news = newsroom(), all = ms.map(m => news.get(m.id)).sort((a, b) => b.value - a.value || b.m.id - a.m.id), [first, ...rest] = all, link = (a, t) => `<a href="#ujsag/${a.m.id}">${t}</a>`;
   const people = D.players.filter(p => ms.some(m => m.home_user === p.id || m.away_user === p.id)).map(p => { const x = ms.filter(m => m.home_user === p.id || m.away_user === p.id), g = f => x.reduce((n, m) => n + m[f(sideOf(m, p.id))].goals, 0); return { p, n: x.length, w: x.filter(m => winner(m) === p.id).length, d: x.filter(m => winner(m) == null).length, f: g(s => s), a: g(other) }; }).sort((a, b) => b.w - a.w || b.f - b.a - a.f + a.a);
   const ids = new Set(ms.map(m => m.id)), won = people.flatMap(({ p }) => trophies(p.id).filter(t => ids.has(t.when?.id) && t.cat !== 'Szégyenfal').map(t => ({ p, t }))), shame = people.flatMap(({ p }) => trophies(p.id).filter(t => ids.has(t.when?.id) && t.cat === 'Szégyenfal').map(t => ({ p, t })));
   const b = belts().seasons.find(x => x.s === seasonAt(time(ms.at(-1)))), lastBelt = b?.reigns.findLast(r => time(r.from) <= time(ms.at(-1))), xi = eveningTeam(ms), bench = (k, n) => [...Array(Math.min(n, ADS.length))].map((_, j) => ADS[(k * n + j) % ADS.length]);
   const by = l => people.map(({ p }) => { const x = l.filter(z => z.p === p).map(z => z.t.name); return x.length ? `<p><b>${esc(p.name)}:</b> ${esc(x.slice(0, 4).join(', '))}${x.length > 4 ? ` és még ${x.length - 4}` : ''}.</p>` : ''; }).join('');
-  return `<div class="row between"><span class="muted">Minden este új lapszám.</span><div class="row filters"><select data-issue aria-label="Lapszám">${ev.map((e, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${k + 1}. szám, ${esc(day(e[0]))}</option>`).reverse().join('')}</select><button type="button" class="primary" data-poster="${first.m.id}">Címlap letöltése</button></div></div>
-  <article class="paper">${mast(`${esc(day(ms[0]))} · ${i + 1}. szám · Ára: egy vesztes meccs`)}
+  return `<article class="paper">${mast(`${esc(day(ms[0]))} · ${i + 1}. szám · Ára: egy vesztes meccs`)}
   <div class="front"><div class="top"><p class="kicker">${esc(first.kicker)}</p><h1>${link(first, esc(first.head))}</h1>${photo(first.m)}<p class="lead">${esc(first.lead)}</p><div class="cols">${first.paras.map(p => `<p>${esc(p)}</p>`).join('')}</div><p>${link(first, 'A teljes cikk, percről percre')}</p>${xi.every(l => l.length) ? `<section class="xi"><h3>Az este tizenegye</h3>${xi.map(l => `<div>${l.map(({ g, u }) => `<span>${face(g.name, g.m[g.s].team)}<b>${esc(surname(g.name))}</b><small>${fmt(g.rating)} · ${esc(nameOf(u))}</small></span>`).join('')}</div>`).join('')}</section>` : ''}</div>
   <aside><section><h3>Az este állása</h3><table><tr><th>Név</th><th>M</th><th>Gy</th><th>D</th><th>Gólok</th></tr>${people.map(x => `<tr><td>${esc(x.p.name)}</td><td>${x.n}</td><td>${x.w}</td><td>${x.d}</td><td>${x.f}–${x.a}</td></tr>`).join('')}</table></section>
   ${lastBelt ? `<section><h3>Kinél az öv?</h3><a href="#ov/${b.s}">${beltArt(b.s % 12)}</a><p><b>${esc(BELTS[b.s % 12][0])}:</b> lapzártakor ${esc(nal(nameOf(lastBelt.u)))}.</p></section>` : ''}
@@ -1780,6 +1795,7 @@ document.addEventListener('click', async e => {
   if (d.sort) { if (pf.sort === d.sort) pf.dir *= -1; else { pf.sort = d.sort; pf.dir = ['name', 'team', 'user'].includes(d.sort) ? 1 : -1; } $('#ptable').innerHTML = playerTable(); $(`[data-sort="${d.sort}"]`).focus(); }
   else if ('trophy' in d) { trophyPick(d.trophy === '' ? null : +d.trophy); const y = scrollY; render(); scrollTo(0, y); $(`[data-trophy="${d.trophy}"]`)?.focus(); }
   else if ('sound' in d) { sound = !sound; t.textContent = sound ? 'Hang ki' : 'Hang be'; try { localStorage.setItem('fc-sound', sound ? '1' : '0'); } catch { /* csak eddig a betöltésig él */ } if (sound) jingle(1); }
+  else if (d.print) printIssue(+d.print);
   else if (d.live) playLive(+d.live);
   else if (d.poster) { t.disabled = true; poster(+d.poster).catch(x => toast('Nem sikerült a kép: ' + x.message)).finally(() => t.disabled = false); }
   else if (d.player) togglePlayer(t);
