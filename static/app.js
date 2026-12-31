@@ -355,6 +355,13 @@ function sideOdds(a, b, ms = D.all) {
   for (const [k, f] of Object.entries(YES)) { const all = (ms.filter(f).length + 1) / (ms.length + 4); out[k] = price((near.filter(f).length + 10 * all) / (near.length + 10)); }
   return out;
 }
+/* mennyivel gyakoribb két esemény együtt, mint ha függetlenek lennének: ezzel lesz igazságos a kötések oddsa */
+function pairLifts(ms = D.all) {
+  const span = (n, f, l) => l.map(([lo, hi]) => [`${n}:${lo}-${hi < 99 ? hi : ''}`, m => { const v = f(m); return v >= lo && v <= hi; }]), n = ms.length, out = {}; if (!n) return out;
+  const all = [...span('goals', m => m.home.goals + m.away.goals, [[0, 4], [5, 6], [7, 8], [9, 99]]), ...span('yellow', m => cardCount(m, 'home', 'yellow') + cardCount(m, 'away', 'yellow'), [[0, 1], [2, 3], [4, 99]]), ...Object.entries(YES)].map(([k, f]) => [k, ms.map(f)]);
+  all.forEach(([a, x], i) => all.slice(0, i).forEach(([b, y]) => { if (a.split(':')[0] === b.split(':')[0]) return; const both = x.filter((v, k) => v && y[k]).length, want = x.filter(Boolean).length * y.filter(Boolean).length / n, l = Math.round(100 * (both + 4) / (want + 4)) / 100; if (Math.abs(l - 1) > .04) out[`${b}|${a}`] = Math.min(3, Math.max(.5, l)); }));
+  return out;
+}
 /* esélyek bármely két emberre és csapatra, a tippek oddsaihoz: minden tényező Élő-pontban */
 const LINE = 8; // becslés: egy sorozat minden győztes vagy vesztes meccse ennyit ér, legfeljebb öt meccsig
 function outlook(a, b, ta, tb, ms = D.all) {
@@ -1595,12 +1602,12 @@ const qrSvg = t => { const m = qrCode(t), n = m.length + 8; return `<svg class="
 
 let T = null, tipSeen = '', tipAt = 0;
 const tipForm = { a: null, b: null, ta: '', tb: '' }, odd = n => n.toLocaleString('hu-HU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const optionOf = (r, k) => r.options.find(o => o.key === k), TOP3 = ['home', 'draw', 'away'];
+const optionOf = (r, k) => r.options.find(o => o.key === k), slipText = (r, t) => t.picks.map(k => tipText(optionOf(r, k))).join(' + '), TOP3 = ['home', 'draw', 'away'];
 const knownTeam = t => { for (const m of [...D.all].reverse()) for (const s of SIDES) if (key(m[s].team) === key(t)) return m[s].team; return t.trim(); };
 async function pollTips() {
   if (!location.hash.startsWith('#tipp') || document.hidden) return;
   let n; try { n = await api('GET', '/api/tipp'); } catch (x) { if (!T && $('#tipps')) $('#tipps').innerHTML = `<section class="card"><p style="margin:0">${x.message === 'Nincs ilyen oldal' ? 'A tippeléshez indítsd újra a programot: Beállítások, FC Napló leállítása, majd az asztali ikon.' : esc(x.message)}</p></section>`; return; }
-  if (!n.profiles) { $('#tipps').innerHTML = '<section class="card"><p style="margin:0">Frissült a tippelés. Indítsd újra a programot: Beállítások, FC Napló leállítása, majd az asztali ikon.</p></section>'; return; }
+  if (!n.combo_max) { $('#tipps').innerHTML = '<section class="card"><p style="margin:0">Frissült a tippelés. Indítsd újra a programot: Beállítások, FC Napló leállítása, majd az asztali ikon.</p></section>'; return; }
   T = n; tipAt = Date.now(); const seen = JSON.stringify({ ...n, rounds: n.rounds.map(r => ({ ...r, left: r.open })) });
   if (seen !== tipSeen || !$('#tipps')?.firstElementChild) { const played = new Set(n.rounds.filter(r => r.played).map(r => r.played.id)); if ([...played].some(id => !D.all.some(m => m.id === id))) await load().catch(() => 0); tipSeen = seen; drawTips(); }
   tickTips();
@@ -1619,7 +1626,7 @@ function tipTable() {
   const t = T.table; if (!t.length) return '<p class="muted" style="margin:0">Még senki sem lépett be tippelni.</p>';
   return `<div class="scroll"><table><tr><th class="n">#</th><th>Tippelő</th><th class="n">Pont</th><th class="n">Talált</th><th class="n">Arány</th><th class="n">Legjobb találat</th><th class="n">Sorozat</th>${T.url ? '<th></th>' : ''}</tr>${t.map((x, i) => `<tr><td class="n muted">${i + 1}</td><td>${esc(x.name)}</td><td class="n score">${odd(x.points)}</td><td class="n">${x.hits} / ${x.tips}</td><td class="n">${x.tips ? fmt(100 * x.hits / x.tips, 0) + '%' : '–'}</td><td class="n">${x.best ? odd(x.best) : '–'}</td><td class="n">${x.streak || '–'}</td>${T.url ? `<td class="n"><button type="button" data-tipfree="${x.id}">Új telefon</button> <button type="button" class="danger" data-tipdel="${x.id}">Törlés</button></td>` : ''}</tr>`).join('')}</table></div>`;
 }
-const tipList = r => r.tips.length ? `<ul class="tiplist">${r.tips.map(t => { const o = t.pick && optionOf(r, t.pick); return `<li class="${o && r.result ? o.won == null ? '' : o.won ? 'hit' : 'miss' : ''}">${esc(t.name)}${o ? `<small>${esc(tipText(o))}${r.result ? o.won ? ` · +${odd(o.odds)}` : o.won == null ? ' · nem derült ki, nem számít' : '' : ` · ${odd(o.odds)}`}</small>` : ''}</li>`; }).join('')}</ul>` : '<p class="muted">Még nincs tipp.</p>';
+const tipList = r => r.tips.length ? `<ul class="tiplist">${r.tips.map(t => `<li class="${t.picks && r.result && t.won != null ? t.won ? 'hit' : 'miss' : ''}">${esc(t.name)}${t.picks ? `<small>${esc(slipText(r, t))}${r.result ? t.won ? ` · +${odd(t.gain)}` : t.won == null ? ' · nem derült ki, nem számít' : '' : ` · ${odd(t.odds)}`}</small>` : ''}</li>`).join('')}</ul>` : '<p class="muted">Még nincs tipp.</p>';
 const tipText = o => o.key.startsWith('goals') ? o.label + ' gól' : o.key.startsWith('yellow') ? o.label + ' sárga lap' : o.label;
 const tipSide = (r, s) => `<div class="side">${crest(r[s + '_team'], 'lg')}<div>${esc(r[s + '_name'])}<div class="small muted">${esc(r[s + '_team'])}</div></div></div>`;
 const tipScore = r => { const p = r.played; return `${p.flip ? p.away : p.home} : ${p.flip ? p.home : p.away}`; };
@@ -1636,9 +1643,9 @@ function drawTips() {
     <h3>${now.tips.length ? `${now.tips.length} tipp érkezett` : 'Tippek'}${now.open && now.tips.length ? ', lezárás után látszik, ki mire tett' : ''}</h3>${tipList(now)}
     <div class="row">${now.open ? `<button type="button" class="primary" data-tipset="close" data-id="${now.id}">Kezdődik a meccs, lezárás</button><button type="button" data-tipset="extend" data-id="${now.id}">Még 5 perc</button>` : ''}<button type="button" class="danger" data-tipset="void" data-id="${now.id}">Érvénytelen</button></div>${now.open ? '' : `<p class="muted small">A meccs mentése után magától kiosztja a pontokat.</p>${tipMatch(now)}`}</div>${qrBox()}</section>` : ''}
   ${now?.open ? '' : `<section class="card"><h2>${now ? 'Következő meccs' : 'Kik játszanak?'}</h2><form id="tipnew"><div class="grid2">${[['a', 'ta', 'Hazai'], ['b', 'tb', 'Vendég']].map(([u, t, l]) => `<div class="row tipside"><label class="f">${l}<select data-tip-f="${u}">${opts(D.players.map(p => [p.id, p.name]), tipForm[u])}</select></label><label class="f">Csapat<input data-tip-f="${t}" list="dl-teams" maxlength="60" required placeholder="Csapat neve" value="${esc(tipForm[t])}"></label></div>`).join('')}</div><div id="oddsbox">${oddsPreview()}</div><button class="primary" style="margin-top:14px">Tippelés indítása</button></form></section>`}
-  ${now ? '' : `<section class="card tipnow"><div><h2>Így megy</h2><ul class="why"><li>Állítsd be, kik és milyen csapattal játszanak, aztán indítsd el a tippelést.</li><li>A többiek beolvassák a QR-kódot, kiválasztják magukat a játékosok közül, és tippelnek. Ugyanazon a Wi-Fin kell lenniük.</li><li>Aki nincs a listában, azt a Beállításokban veheted fel.</li><li>Tippelni lehet a győztesre, a gólok vagy a lapok számára, vagy arra, hogy mi történik. Meccsenként mindenkinek egy tippje van, és nem módosítható.</li><li>Találatért annyi pont jár, amennyi az odds. Mellément tippért nulla.</li><li>Aki játszik, a saját meccsén csak a saját győzelmére tippelhet.</li></ul></div>${qrBox()}</section>`}
+  ${now ? '' : `<section class="card tipnow"><div><h2>Így megy</h2><ul class="why"><li>Állítsd be, kik és milyen csapattal játszanak, aztán indítsd el a tippelést.</li><li>A többiek beolvassák a QR-kódot, kiválasztják magukat a játékosok közül, és tippelnek. Ugyanazon a Wi-Fin kell lenniük.</li><li>Aki nincs a listában, azt a Beállításokban veheted fel.</li><li>Tippelni lehet a győztesre, a gólok vagy a lapok számára, vagy arra, hogy mi történik. Meccsenként mindenkinek egy tippje van, és nem módosítható.</li><li>Egy tippbe több dolog is összeköthető, ha nem zárják ki egymást. Az oddsok összeszorzódnak, de mindnek be kell jönnie. Ami gyakran együtt jár, az kevesebbet ér. Egy kötés legfeljebb ${T.combo_max} pontot adhat.</li><li>Találatért annyi pont jár, amennyi az odds. Mellément tippért nulla.</li><li>Aki játszik, a saját meccsén csak a saját győzelmére tippelhet.</li></ul></div>${qrBox()}</section>`}
   <section class="card"><h2>Tippelők ranglistája</h2>${tipTable()}${T.url ? '<p class="muted small" style="margin-bottom:0">Az Új telefon gomb leválasztja a régit, utána ugyanazzal a profillal máshonnan is be lehet lépni.</p>' : ''}</section>
-  ${past.length ? `<section class="card"><h2>Korábbi tippek</h2>${past.map(r => `<details class="tipold"><summary>${esc(r.home_name)} <b class="score">${r.played ? tipScore(r) : '–'}</b> ${esc(r.away_name)} <small>${esc(r.home_team)} – ${esc(r.away_team)} · ${r.result ? `${r.tips.filter(t => optionOf(r, t.pick)?.won).length} / ${r.tips.length} talált` : 'eredményre vár'}</small></summary>${oddsBoxes(r)}${tipList(r)}<div class="row">${tipMatch(r)}<button type="button" class="danger" data-tipset="void" data-id="${r.id}">Érvénytelen</button></div></details>`).join('')}</section>` : ''}`;
+  ${past.length ? `<section class="card"><h2>Korábbi tippek</h2>${past.map(r => `<details class="tipold"><summary>${esc(r.home_name)} <b class="score">${r.played ? tipScore(r) : '–'}</b> ${esc(r.away_name)} <small>${esc(r.home_team)} – ${esc(r.away_team)} · ${r.result ? `${r.tips.filter(t => t.won).length} / ${r.tips.length} talált` : 'eredményre vár'}</small></summary>${oddsBoxes(r)}${tipList(r)}<div class="row">${tipMatch(r)}<button type="button" class="danger" data-tipset="void" data-id="${r.id}">Érvénytelen</button></div></details>`).join('')}</section>` : ''}`;
   tickTips();
 }
 const qrBox = () => T.url ? `<div class="qrbox">${qrSvg(T.url)}<b>Olvasd be, és tippelj!</b><small>${esc(T.url)}</small></div>` : '';
@@ -1653,7 +1660,7 @@ function tipInput(t) { // a két név nem lehet ugyanaz: helyet cserélnek
 }
 async function tipStart() {
   const { a, b } = tipForm, ta = knownTeam(tipForm.ta), tb = knownTeam(tipForm.tb), o = outlook(a, b, ta, tb);
-  await api('POST', '/api/rounds', { home_user: a, away_user: b, home_team: ta, away_team: tb, home_crest: crestSrc(ta) ?? null, away_crest: crestSrc(tb) ?? null, odds: o.odds, why: o.why });
+  await api('POST', '/api/rounds', { home_user: a, away_user: b, home_team: ta, away_team: tb, home_crest: crestSrc(ta) ?? null, away_crest: crestSrc(tb) ?? null, odds: o.odds, lifts: pairLifts(), why: o.why });
   tipForm.ta = tipForm.tb = ''; document.activeElement?.blur(); await pollTips(); scrollTo(0, 0);
 }
 async function tipClick(d) {

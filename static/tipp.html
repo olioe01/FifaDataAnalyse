@@ -14,6 +14,7 @@ main{max-width:560px;gap:16px}
 .pair{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center;margin:14px 0} .pair img{width:72px;height:72px;display:block;margin:0 auto 6px;-webkit-mask:radial-gradient(circle closest-side,#000 93%,transparent);mask:radial-gradient(circle closest-side,#000 93%,transparent)} .pair b{font-size:18px;overflow-wrap:anywhere} .pair small{display:block} .pair .big{font-size:34px}
 .odds button.pick{padding:16px 6px} button.pick[aria-pressed=true]{border-color:var(--accent);background:#0b3d23} button.pick:disabled{opacity:.35}
 .done{text-align:center;padding:14px;border-radius:10px;background:var(--panel)} .done b{display:block;font-size:22px} .done.hit{background:#0f5a2c} .done.miss{background:#5a201c}
+.legs{list-style:none;margin:6px 0;padding:0;font-size:18px;font-weight:700} .legs .yes:before{content:'✓ '} .legs .no:before{content:'✗ '} .legs small{font-weight:400}
 tr.me td{background:var(--panel);font-weight:650}
 </style>
 </head>
@@ -31,18 +32,23 @@ async function api(url, body) {
   let r; try { r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); } catch { throw Error('Nem érem el a gépet. Ugyanazon a Wi-Fin vagy?'); }
   const j = await r.json(); if (!r.ok) throw Error(j.error || 'Hiba történt'); return j;
 }
-const optionOf = (r, k) => r.options.find(o => o.key === k), TOP3 = ['home', 'draw', 'away'];
+const optionOf = (r, k) => r.options.find(o => o.key === k), slipText = (r, t) => t.picks.map(k => tipText(optionOf(r, k))).join(' + '), TOP3 = ['home', 'draw', 'away'];
 const tipText = o => o.key.startsWith('goals') ? o.label + ' gól' : o.key.startsWith('yellow') ? o.label + ' sárga lap' : o.label;
 const score = r => { const p = r.played; return p.flip ? `${p.away} : ${p.home}` : `${p.home} : ${p.away}`; };
 const side = (r, s) => `<div>${r[s + '_crest'] ? `<img src="/art/${esc(r[s + '_crest'])}" alt="" onerror="this.remove()">` : ''}<b>${esc(r[s + '_name'])}</b><small>${esc(r[s + '_team'])}</small></div>`;
-const tips = r => r.tips.length ? `<ul class="tiplist">${r.tips.map(t => { const o = t.pick && optionOf(r, t.pick); return `<li class="${o && r.result && o.won != null ? o.won ? 'hit' : 'miss' : ''}">${esc(t.name)}${o ? `<small>${esc(tipText(o))}</small>` : ''}</li>`; }).join('')}</ul>` : '';
+const tips = r => r.tips.length ? `<ul class="tiplist">${r.tips.map(t => `<li class="${t.picks && r.result && t.won != null ? t.won ? 'hit' : 'miss' : ''}">${esc(t.name)}${t.picks ? `<small>${esc(slipText(r, t))} · ${odd(t.odds)}</small>` : ''}</li>`).join('')}</ul>` : '';
+function comboOdds(r, ks) { // ugyanaz a számítás, mint a szerveren
+  const os = ks.map(k => optionOf(r, k).odds); if (ks.length < 2) return os[0];
+  let t = 1; ks.forEach((a, i) => { t *= os[i]; ks.slice(0, i).forEach(b => { t /= r.lifts[`${b}|${a}`] || r.lifts[`${a}|${b}`] || 1; }); });
+  return Math.round(100 * Math.min(Math.max(t, ...os), Math.max(T.combo_max, ...os))) / 100;
+}
 function mine(r) {
   if (!r.mine) return r.open ? '' : '<div class="done">Erre a meccsre nem tippeltél.</div>';
-  const o = optionOf(r, r.mine), end = r.result != null;
-  return `<div class="done ${end && o.won != null ? o.won ? 'hit' : 'miss' : ''}">${!end ? 'A tipped:' : o.won ? 'Talált!' : o.won == null ? 'Nem derült ki, ez a tipp nem számít.' : 'Nem jött be.'}<b>${esc(tipText(o))}</b>${!end ? `Ha bejön, ${odd(o.odds)} pontot kapsz.` : o.won ? `+${odd(o.odds)} pont` : o.won == null ? '' : '0 pont'}</div>`;
+  const o = r.mine, end = r.result != null, legs = o.picks.length > 1 ? `<ul class="legs">${o.picks.map(k => { const x = optionOf(r, k); return `<li class="${end && x.won != null ? x.won ? 'yes' : 'no' : ''}">${esc(tipText(x))}${end && x.won == null ? ' <small>nem derült ki, kimarad</small>' : ''}</li>`; }).join('')}</ul>` : '';
+  return `<div class="done ${end && o.won != null ? o.won ? 'hit' : 'miss' : ''}">${!end ? 'A tipped:' : o.won ? 'Talált!' : o.won == null ? 'Nem derült ki, ez a tipp nem számít.' : 'Nem jött be.'}${legs || `<b>${esc(slipText(r, o))}</b>`}${!end ? `Ha bejön, ${odd(o.odds)} pontot kapsz.` : o.won ? `+${odd(o.gain)} pont` : o.won == null ? '' : '0 pont'}</div>`;
 }
 function board(r, ask) {
-  const box = o => ask ? `<button type="button" class="pick" data-pick="${o.key}" aria-pressed="${choice?.pick === o.key}" ${r.only && r.only !== o.key ? 'disabled' : ''}><small>${esc(o.label)}</small><b>${odd(o.odds)}</b></button>` : `<div class="${o.won ? 'won' : ''}"><small>${esc(o.label)}</small><b>${odd(o.odds)}</b></div>`;
+  const box = o => ask ? `<button type="button" class="pick" data-pick="${o.key}" aria-pressed="${!!choice?.picks.includes(o.key)}" ${r.only && r.only !== o.key ? 'disabled' : ''}><small>${esc(o.label)}</small><b>${odd(o.odds)}</b></button>` : `<div class="${o.won ? 'won' : ''}"><small>${esc(o.label)}</small><b>${odd(o.odds)}</b></div>`;
   const g = new Map; r.options.forEach(o => g.set(o.group, [...g.get(o.group) || [], o]));
   const more = [...g].slice(1).map(([t, l]) => `<h3>${esc(t)}</h3><div class="more ${l.length === 3 ? 'n3' : l.length > 4 ? 'list' : ''}">${l.map(box).join('')}</div>`).join('');
   return `<div class="odds">${TOP3.map(k => box(optionOf(r, k))).join('')}</div>${more && !(ask && r.only) ? ask ? more : `<details class="small"><summary>A többi tipp oddsa</summary>${more}</details>` : ''}`;
@@ -54,7 +60,7 @@ function now(r) {
   return `<section class="card"><div class="row between"><h2 style="margin:0">${r.result ? 'Vége' : r.open ? ask ? 'Mire tippelsz?' : 'Megvan a tipped' : 'Tippek lezárva'}</h2>${r.open ? '<b id="left" style="font-size:22px"></b>' : ''}</div>
   <div class="pair">${side(r, 'home')}<div class="big">${r.played ? score(r) : '–'}</div>${side(r, 'away')}</div>
   ${board(r, ask)}
-  ${ask ? `${r.only ? '<p class="muted small">Te játszol, ezért csak a saját győzelmedre tippelhetsz.</p>' : ''}<div class="bar"><button type="button" class="primary go" id="go" ${choice && !sending ? '' : 'disabled'}>${choice ? `Tippelek: ${esc(tipText(optionOf(r, choice.pick)))}, ${odd(optionOf(r, choice.pick).odds)}` : 'Válassz egyet'}</button><p class="muted small">Összesen egy tipped van, utána nem módosítható.</p></div>` : mine(r)}
+  ${ask ? `${r.only ? '<p class="muted small">Te játszol, ezért csak a saját győzelmedre tippelhetsz.</p>' : ''}<div class="bar"><button type="button" class="primary go" id="go" ${choice && !sending ? '' : 'disabled'}>${choice ? `Tippelek: ${choice.picks.length > 1 ? `${choice.picks.length} tipp kötésben` : esc(slipText(r, choice))}, ${odd(comboOdds(r, choice.picks))}` : 'Válassz'}</button><p class="muted small">${choice?.picks.length > 1 ? esc(slipText(r, choice)) + '. Mindnek be kell jönnie.' : r.only ? 'Egy tipped van, utána nem módosítható.' : 'Egy tipped van, utána nem módosítható. Többet is összeköthetsz: az oddsok szorzódnak.'}</p></div>` : mine(r)}
   ${r.tips.length ? `<h3>${r.open ? 'Már tippeltek' : 'Ki mire tippelt?'}</h3>${tips(r)}` : ''}
   ${r.why.length ? `<details class="small"><summary>Miből jöttek ki az oddsok?</summary><ul class="why" style="margin-top:8px">${r.why.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}</section>`;
 }
@@ -63,18 +69,22 @@ function draw() {
   if (!T.me) { main.innerHTML = `<section class="card"><h2>Ki vagy?</h2><div class="people">${T.profiles.map(p => `<button type="button" data-me="${p.id}" ${p.taken ? 'disabled' : ''}>${esc(p.name)}${p.taken ? '<small>már bent van</small>' : ''}</button>`).join('')}</div><p class="muted small" style="margin-bottom:0">Nem vagy a listában, vagy új a telefonod? Szólj a házigazdának.</p></section>`; return; }
   const rs = T.rounds.filter(r => !r.void), old = rs.slice(1).filter(r => r.mine).slice(0, 15);
   main.innerHTML = `${now(rs[0])}<section class="card"><h2>Ranglista</h2><div class="scroll"><table><tr><th class="n">#</th><th>Név</th><th class="n">Pont</th><th class="n">Talált</th></tr>${T.table.map((x, i) => `<tr class="${x.id === T.me.id ? 'me' : ''}"><td class="n muted">${i + 1}</td><td>${esc(x.name)}</td><td class="n score">${odd(x.points)}</td><td class="n">${x.hits} / ${x.tips}</td></tr>`).join('')}</table></div></section>
-  ${old.length ? `<section class="card"><h2>Korábbi tippjeid</h2><div class="scroll"><table>${old.map(r => `<tr><td>${esc(r.home_name)} ${r.played ? score(r) : '–'} ${esc(r.away_name)}<small style="display:block">${esc(tipText(optionOf(r, r.mine)))}, ${odd(optionOf(r, r.mine).odds)}</small></td><td class="n">${r.result ? optionOf(r, r.mine).won ? `<b>+${odd(optionOf(r, r.mine).odds)}</b>` : optionOf(r, r.mine).won == null ? 'nem számít' : '0' : 'folyamatban'}</td></tr>`).join('')}</table></div></section>` : ''}`;
+  ${old.length ? `<section class="card"><h2>Korábbi tippjeid</h2><div class="scroll"><table>${old.map(r => `<tr><td>${esc(r.home_name)} ${r.played ? score(r) : '–'} ${esc(r.away_name)}<small style="display:block">${esc(slipText(r, r.mine))}, ${odd(r.mine.odds)}</small></td><td class="n">${r.result ? r.mine.won ? `<b>+${odd(r.mine.gain)}</b>` : r.mine.won == null ? 'nem számít' : '0' : 'folyamatban'}</td></tr>`).join('')}</table></div></section>` : ''}`;
   tick();
 }
-function take(n) { if (!n.profiles) { main.innerHTML = '<section class="card"><p style="margin:0">Frissült a program, a házigazdának újra kell indítania.</p></section>'; return; } T = n; at = Date.now(); const s = JSON.stringify({ ...n, rounds: n.rounds.map(r => ({ ...r, left: 0 })) }); if (s !== seen) { seen = s; draw(); } }
+function take(n) { if (!n.combo_max) { main.innerHTML = '<section class="card"><p style="margin:0">Frissült a program, a házigazdának újra kell indítania.</p></section>'; return; } T = n; at = Date.now(); const s = JSON.stringify({ ...n, rounds: n.rounds.map(r => ({ ...r, left: 0 })) }); if (s !== seen) { seen = s; draw(); } }
 async function poll() { if (document.hidden || sending) return; try { const n = await api('/api/tipp'); if (!sending) take(n); } catch (x) { if (!T) main.innerHTML = `<section class="card"><p style="margin:0">${esc(x.message)}</p></section>`; } }
 function tick() { const e = $('#left'), r = T?.rounds.find(r => !r.void); if (!e || !r) return; const s = Math.max(0, Math.round(r.left - (Date.now() - at) / 1000)); e.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (!s) poll(); }
 async function send(url, body) { if (sending) return; sending = true; try { const n = await api(url, body); sending = false; choice = null; take(n); } catch (x) { sending = false; toast(x.message); seen = ''; poll(); } }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'), r = T?.rounds.find(r => !r.void); if (!b) return;
   if (b.dataset.me) { if (confirm(`Te vagy ${b.firstChild.textContent}? Ezen a telefonon ez marad.`)) send('/api/tipp/join', { player: +b.dataset.me }); }
-  else if (b.dataset.pick) { choice = { id: r.id, pick: b.dataset.pick }; draw(); $(`[data-pick="${choice.pick}"]`)?.focus(); }
-  else if (b.id === 'go' && choice) { b.disabled = true; send('/api/tipp', { round: choice.id, pick: choice.pick }); }
+  else if (b.dataset.pick) { // újra rákoppintva kikerül; ami kizárja az újat, az helyet ad neki
+    const k = b.dataset.pick, had = choice?.picks || [], order = r.options.map(o => o.key), y = $('.bar') && scrollY;
+    const picks = had.includes(k) ? had.filter(x => x !== k) : [...had.filter(x => !optionOf(r, k).clash.includes(x)), k].sort((a, c) => order.indexOf(a) - order.indexOf(c));
+    choice = picks.length ? { id: r.id, picks } : null; draw(); scrollTo(0, y); $(`[data-pick="${k}"]`)?.focus({ preventScroll: true });
+  }
+  else if (b.id === 'go' && choice) { b.disabled = true; send('/api/tipp', { round: choice.id, picks: choice.picks }); }
 });
 document.addEventListener('visibilitychange', poll); setInterval(poll, 3000); setInterval(tick, 1000); poll();
 </script>

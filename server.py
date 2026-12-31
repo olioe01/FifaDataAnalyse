@@ -326,6 +326,37 @@ MARKETS = {  # a győztesen kívüli tippek: csoport, felirat
     "zero": ("Mi történik?", "Valaki gól nélkül marad"), "rout": ("Mi történik?", "Legalább 4 gól különbség"), "extra": ("Mi történik?", "Hosszabbítás lesz")}
 
 
+WINNER = ("home", "draw", "away")
+COMBO_MAX = 50  # egy kötés legfeljebb ennyit ér, hogy egy szerencsés találat ne döntse el az egész ranglistát
+
+
+def clash(a, b):
+    """Kizárják-e egymást: ugyanarra a kérdésre adott két válasz, vagy ami együtt nem történhet meg."""
+    kind = lambda k: "winner" if k in WINNER else k.partition(":")[0]
+    return kind(a) == kind(b) or {a, b} in ({"draw", "rout"}, {"draw", "extra"}, {"extra", "rout"})
+
+
+def combo_odds(picks, odds, lifts):
+    """Kötés oddsa: szorzat, elosztva azzal, mennyivel gyakoribbak együtt, mint külön-külön. Sosem kevesebb a legnagyobb tagjánál."""
+    if len(picks) == 1:
+        return odds[picks[0]]
+    total = 1
+    for i, a in enumerate(picks):
+        total *= odds[a]
+        for b in picks[:i]:
+            total /= lifts.get(f"{b}|{a}") or lifts.get(f"{a}|{b}") or 1
+    return round(min(max(total, *(odds[p] for p in picks)), max(COMBO_MAX, *(odds[p] for p in picks))), 2)
+
+
+def slip(t, r, won):
+    """Egy leadott tipp állása. Ami nem derült ki, kiesik a kötésből; ha semmi sem marad, a tipp nem számít."""
+    picks = t["pick"].split("+")
+    known = [p for p in picks if won[p] is not None]
+    hit = None if not known else all(won[p] for p in known)
+    odds = lambda ps: combo_odds(ps, r["odds"], r.get("lifts") or {})
+    return {"picks": picks, "odds": odds(picks), "won": hit, "gain": odds(known) if hit else 0}
+
+
 def market_won(key, m):
     """Bejött-e a tipp. None: a mentett adatokból nem derül ki, ilyenkor a tipp nem számít."""
     h, a, events = m["home"]["goals"], m["away"]["goals"], m["events"]
@@ -384,10 +415,13 @@ def clean_round(con, r):
     if not isinstance(odds, dict) or not {"home", "draw", "away"} <= set(odds) <= {"home", "draw", "away", *MARKETS} \
             or any(type(v) not in (int, float) or not 1 < v <= 100 for v in odds.values()):
         raise Bad("Hibás oddsok")
+    lifts = r.get("lifts") or {}
+    if not isinstance(lifts, dict) or len(lifts) > 200 or any(set(k.split("|")) - set(MARKETS) or type(v) not in (int, float) or not .3 <= v <= 4 for k, v in lifts.items()):
+        raise Bad("Hibás oddsok")
     crests = [c if isinstance(c, str) and re.fullmatch(r"[0-9a-f]{32}\.jpg-(home|away)crest", c) else None for c in (r.get("home_crest"), r.get("away_crest"))]
     why = r.get("why") if isinstance(r.get("why"), list) else []
     return {"home_user": users[0], "away_user": users[1], "home_team": teams[0], "away_team": teams[1],
-            "home_crest": crests[0], "away_crest": crests[1], "odds": {k: round(v, 2) for k, v in odds.items()}, "why": [text(x, 200) for x in why[:12]],
+            "home_crest": crests[0], "away_crest": crests[1], "odds": {k: round(v, 2) for k, v in odds.items()}, "lifts": lifts, "why": [text(x, 200) for x in why[:12]],
             "created": time.time(), "closes": time.time() + 60 * TIP_MINUTES, "void": False, "match": None}
 
 
@@ -444,16 +478,16 @@ def tip_data(token=None):
         m = linked.get(r["id"])
         result = round_result(r, m) if m else None
         is_open = not r["void"] and not m and now < r["closes"]
-        mine = next((t["pick"] for t in tips if t["round"] == r["id"] and t["tipster"] == me), None)
+        mine = next((t for t in tips if t["round"] == r["id"] and t["tipster"] == me), None)
         won = {k: None if not m else k == result if k in ("home", "draw", "away") else market_won(k, m) for k in r["odds"]}
         label = {"home": names.get(r["home_user"], "?"), "draw": "Döntetlen", "away": names.get(r["away_user"], "?")}
         picks = [t for t in tips if t["round"] == r["id"]]
         if result:
             for t in picks:
-                s, win = score[t["tipster"]], won[t["pick"]]
+                s, bet = score[t["tipster"]], slip(t, r, won)
+                win, gain = bet["won"], bet["gain"]
                 if win is None:
                     continue
-                gain = r["odds"][t["pick"]] if win else 0
                 s["tips"] += 1
                 s["hits"] += win
                 s["points"] = round(s["points"] + gain, 2)
@@ -462,15 +496,15 @@ def tip_data(token=None):
         own = player.get(me)
         out.append({**{k: r[k] for k in ("id", "home_team", "away_team", "home_user", "away_user", "home_crest", "away_crest", "why", "void", "match")},
                     "options": [{"key": k, "group": MARKETS[k][0] if k in MARKETS else "Ki nyer?", "label": MARKETS[k][1] if k in MARKETS else label[k],
-                                 "odds": v, "won": won[k]} for k, v in r["odds"].items()],
-                    "home_name": names.get(r["home_user"], "?"), "away_name": names.get(r["away_user"], "?"), "created": r["created"],
-                    "open": is_open, "left": max(0, round(r["closes"] - now)) if is_open else 0, "result": result, "mine": mine,
+                                 "odds": v, "won": won[k], "clash": [x for x in r["odds"] if x != k and clash(k, x)]} for k, v in r["odds"].items()],
+                    "lifts": r.get("lifts") or {}, "home_name": names.get(r["home_user"], "?"), "away_name": names.get(r["away_user"], "?"), "created": r["created"],
+                    "open": is_open, "left": max(0, round(r["closes"] - now)) if is_open else 0, "result": result, "mine": slip(mine, r, won) if mine else None,
                     "only": "home" if own == r["home_user"] else "away" if own == r["away_user"] else None,
                     "played": {"id": m["id"], "home": m["home"]["goals"], "away": m["away"]["goals"], "flip": m["home_user"] != r["home_user"],
                                "pens": m["home"].get("pens") is not None} if m else None,
-                    "tips": [{"name": score[t["tipster"]]["name"], **({} if is_open else {"pick": t["pick"]})} for t in picks]})
+                    "tips": [{"name": score[t["tipster"]]["name"], **({} if is_open else slip(t, r, won))} for t in picks]})
     table = sorted(score.values(), key=lambda s: (-s["points"], -s["hits"], s["tips"], s["name"].casefold()))
-    return {"me": {"id": me, "name": score[me]["name"]} if me else None, "rounds": out[::-1][:60], "table": table,
+    return {"me": {"id": me, "name": score[me]["name"]} if me else None, "rounds": out[::-1][:60], "table": table, "combo_max": COMBO_MAX,
             "profiles": [{"id": k, "name": n, "taken": any(p["player"] == k and p["token"] for p in people),
                           "tips": sum(p["player"] == k and t["tipster"] == p["id"] for p in people for t in tips)} for k, n in names.items()]}
 
@@ -493,20 +527,23 @@ def join(player):
     return token
 
 
-def place_tip(token, rid, pick):
+def place_tip(token, rid, picks):
     now = tip_data(token)
     r = next((x for x in now["rounds"] if x["id"] == rid), None)
     if not now["me"]:
         raise Bad("Előbb válaszd ki, ki vagy")
     if not r or not r["open"]:
         raise Bad("Erre a meccsre már nem lehet tippelni")
-    if pick not in {o["key"] for o in r["options"]}:
+    keys = [o["key"] for o in r["options"]]
+    if not isinstance(picks, list) or not picks or any(p not in keys for p in picks) or len(set(picks)) != len(picks):
         raise Bad("Ismeretlen tipp")
-    if r["only"] and pick != r["only"]:
+    if any(clash(a, b) for i, a in enumerate(picks) for b in picks[:i]):
+        raise Bad("Ezek közül kettő kizárja egymást")
+    if r["only"] and picks != [r["only"]]:
         raise Bad("A saját meccseden csak a saját győzelmedre tippelhetsz")
     try:
         with closing(db()) as con, con:
-            con.execute("INSERT INTO tips VALUES(?,?,?)", (rid, now["me"]["id"], pick))
+            con.execute("INSERT INTO tips VALUES(?,?,?)", (rid, now["me"]["id"], "+".join(sorted(picks, key=keys.index))))
     except sqlite3.IntegrityError:
         raise Bad("Erre a meccsre már tippeltél")
 
@@ -1015,7 +1052,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, tip_data(token), extra={"Set-Cookie": f"fc_who={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"})
         if (method, path) == ("POST", "/api/tipp"):
             body = self.body()
-            place_tip(self.cookie("fc_who"), body.get("round"), body.get("pick"))
+            place_tip(self.cookie("fc_who"), body.get("round"), body.get("picks"))
             return self.reply(200, tip_data(self.cookie("fc_who")))
         if (method, path) == ("POST", "/api/rounds"):
             with closing(db()) as con, con:

@@ -204,8 +204,8 @@ class Http(unittest.TestCase):
 
     def test_tips(self):
         ids = [self.call("POST", "/api/players", {"name": n})[1]["id"] for n in ("Tippes A", "Tippes B")]
-        base = {"home_user": ids[0], "away_user": ids[1], "home_team": "A", "away_team": "B", "odds": {"home": 1.5, "draw": 9, "away": 2.754, "goals:0-4": 4, "red": 3}, "why": ["ok"]}
-        for b in ({"away_user": ids[0]}, {"away_user": 999}, {"home_team": ""}, {"odds": {"home": 1, "draw": 9, "away": 2}}, {"odds": None}, {"odds": {**base["odds"], "goals:1-2": 3}}):
+        base = {"home_user": ids[0], "away_user": ids[1], "home_team": "A", "away_team": "B", "odds": {"home": 1.5, "draw": 9, "away": 2.754, "goals:0-4": 4, "red": 3}, "lifts": {"goals:0-4|red": 1.5}, "why": ["ok"]}
+        for b in ({"away_user": ids[0]}, {"away_user": 999}, {"home_team": ""}, {"odds": {"home": 1, "draw": 9, "away": 2}}, {"odds": None}, {"lifts": {"x|red": 1}}, {"lifts": {"early|red": 9}}, {"odds": {**base["odds"], "goals:1-2": 3}}):
             with self.subTest(b=b):
                 self.assertEqual(self.call("POST", "/api/rounds", {**base, **b})[0], 400)
         rid = self.call("POST", "/api/rounds", base)[1]["id"]
@@ -230,14 +230,14 @@ class Http(unittest.TestCase):
         who = {n: f"{key}; {join(n)[2]}" for n in ("Néző", "Másik", "tippes b")}
         self.assertEqual([join(x)[0] for x in ("Néző", "Senki", 999, None)], [400] * 4)   # foglalt vagy nem létező profil
         self.assertEqual({p["name"] for p in phone("GET", "/api/tipp", cookie=key)[1]["profiles"] if p["taken"]}, {"Néző", "Másik", "Tippes B"})
-        tip = lambda n, pick: phone("POST", "/api/tipp", {"round": rid, "pick": pick}, who[n])[0]
-        self.assertEqual(phone("POST", "/api/tipp", {"round": rid, "pick": "home"}, key)[0], 400)   # név nélkül
-        self.assertEqual([tip("Néző", "injury"), tip("Néző", "away"), tip("Néző", "home"), tip("Másik", "goals:0-4"), tip("tippes b", "red"), tip("tippes b", "away")], [400, 200, 400, 200, 400, 200])
+        tip = lambda n, pick: phone("POST", "/api/tipp", {"round": rid, "picks": pick if isinstance(pick, list) else [pick]}, who[n])[0]
+        self.assertEqual(phone("POST", "/api/tipp", {"round": rid, "picks": ["home"]}, key)[0], 400)   # név nélkül
+        self.assertEqual([tip("Néző", []), tip("Néző", ["home", "away"]), tip("Néző", ["red", "red"]), tip("tippes b", ["away", "red"]), tip("Néző", "injury"), tip("Néző", "away"), tip("Néző", "home"), tip("Másik", ["red", "goals:0-4"]), tip("tippes b", "red"), tip("tippes b", "away")], [400] * 5 + [200, 400, 200, 400, 200])
         r = phone("GET", "/api/tipp", cookie=who["Néző"])[1]["rounds"][0]
-        self.assertEqual((r["open"], r["mine"], [t.get("pick") for t in r["tips"]]), (True, "away", [None] * 3))   # nyitva a többiek tippje rejtett
+        self.assertEqual((r["open"], r["mine"]["picks"], [t.get("picks") for t in r["tips"]]), (True, ["away"], [None] * 3))   # nyitva a többiek tippje rejtett
         self.assertEqual(self.call("PUT", f"/api/rounds/{rid}", {"close": True})[0], 200)
         late = join("Késő")[2]
-        self.assertEqual(phone("POST", "/api/tipp", {"round": rid, "pick": "home"}, f"{key}; {late}")[0], 400)
+        self.assertEqual(phone("POST", "/api/tipp", {"round": rid, "picks": ["home"]}, f"{key}; {late}")[0], 400)
         # az előző meccs késve mentve nem számít, a következő igen, akkor is, ha a térfelek felcserélődtek
         when = lambda m: (datetime.now() + timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M")
         mids = [self.call("POST", "/api/matches", match(played_at=when(m), home_user=ids[1], away_user=ids[0], home={"team": "B", "goals": g}, away={"team": "A", "goals": 1}))[1]["id"] for m, g in ((1, 0), (12, 3))]
@@ -258,6 +258,21 @@ class Http(unittest.TestCase):
         self.assertNotIn("token", json.dumps(self.call("GET", "/api/export")[1]))
         for i in mids:
             self.call("DELETE", f"/api/matches/{i}")
+
+    def test_combos(self):
+        odds = {"home": 2, "away": 3, "draw": 9, "red": 3, "late": 1.5, "goals:9-": 4, "rout": 10}
+        self.assertEqual(server.combo_odds(["home", "red"], odds, {}), 6)
+        self.assertEqual(server.combo_odds(["home", "red", "late"], odds, {"late|red": 1.5}), 6)
+        self.assertEqual(server.combo_odds(["red", "late"], odds, {"red|late": 3}), 3)   # sosem kevesebb a legnagyobb tagnál
+        self.assertEqual(server.combo_odds(["home", "goals:9-", "rout"], odds, {}), server.COMBO_MAX)
+        bet = lambda pick, **won: (lambda s: (s["won"], s["gain"]))(server.slip({"pick": pick}, {"odds": odds}, {k: won.get(k) for k in odds}))
+        self.assertEqual(bet("home+red", home=True, red=True), (True, 6))
+        self.assertEqual(bet("home+red", home=True, red=False), (False, 0))
+        self.assertEqual(bet("home+red", home=True), (True, 2))   # a piros nem derült ki, kiesik
+        self.assertEqual(bet("red+late"), (None, 0))
+        for a, b, no in (("home", "away", True), ("goals:0-4", "goals:9-", True), ("draw", "rout", True), ("red", "late", False), ("home", "goals:9-", False), ("goals:0-4", "yellow:0-1", False)):
+            with self.subTest(a=a, b=b):
+                self.assertEqual((server.clash(a, b), server.clash(b, a)), (no, no))
 
     def test_markets(self):
         def won(key, events=(), h=2, a=1, stats=(), **kw):
